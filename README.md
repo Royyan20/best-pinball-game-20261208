@@ -13,7 +13,7 @@ Open `game/index.html` in a desktop browser. No build step, no network.
 - `Z` / `←` left flipper, `X` / `→` right flipper
 - Hold `Space` to charge the plunger, release to launch
 - `Enter` start / restart, `P` pause, `M` mute
-- `N` / `↑` nudge (three quick nudges tilt), mouse left/right buttons mirror the flippers
+- `N` / `↑` nudge (three quick nudges tilt and lose the ball); click or tap the left/right half for that flipper, right-click is always the right flipper
 - `?selftest=1` runs a headless physics self-test (20 auto-served balls) and prints a summary
 
 ## Run the entry program

@@ -166,13 +166,19 @@ const Render = (() => {
     }
   }
 
-  function drawBar(c, ref, half, color, fill, alpha) {
+  function drawBar(c, ref, half, color, fill, alpha, thick, cap) {
+    const h = thick || 9;
     c.save();
     c.translate(ref.x, ref.y); c.rotate(ref.ang);
     c.globalAlpha = alpha;
-    roundRect(c, -half, -4.5, half * 2, 9, 3);
+    roundRect(c, -half, -h / 2, half * 2, h, 3);
     if (fill) { c.fillStyle = fill; c.fill(); }
     c.strokeStyle = color; c.lineWidth = 1.5; c.stroke();
+    if (cap) {
+      // amber face on the side the ball hits, so standing targets read at a glance
+      c.strokeStyle = cap; c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(-half + 3, h / 2 - 1); c.lineTo(half - 3, h / 2 - 1); c.stroke();
+    }
     c.restore();
   }
 
@@ -180,15 +186,15 @@ const Render = (() => {
     st.world.drops.forEach((d) => {
       if (d.down) {
         c.save(); c.setLineDash([2, 3]);
-        drawBar(c, d, C.dropHalf, K.tealDim, null, 0.6);
+        drawBar(c, d, C.dropHalf, K.tealDim, null, 0.6, 11);
         c.restore();
       } else {
         c.save();
         if (d.flash > 0) glowStroke(c, K.amber, d.flash);
-        drawBar(c, d, C.dropHalf, d.flash > 0 ? K.amber : K.teal, '#20344a', 1);
+        drawBar(c, d, C.dropHalf, d.flash > 0 ? K.amber : K.teal, '#244058', 1, 11, K.amber);
         c.restore();
       }
-      label(c, String(d.idx + 1), d.x - Math.sin(d.ang) * 13, d.y + Math.cos(d.ang) * 13, { size: 7, color: d.down ? K.amber : K.textDim, spacing: 0 });
+      label(c, String(d.idx + 1), d.x + Math.sin(d.ang) * 15, d.y - Math.cos(d.ang) * 15, { size: 7, color: d.down ? K.amber : K.textDim, spacing: 0 });
     });
     st.world.standups.forEach((s) => {
       c.save();
@@ -356,8 +362,8 @@ const Render = (() => {
       c.strokeStyle = cur ? K.amber : K.tealDim; c.lineWidth = 1; c.stroke();
     }
     label(c, 'BALL', 456 - total * 13 - 4, 62.5, { align: 'right', size: 7 });
-    if (st.mult > 1 || st.combo > 2) {
-      const txt = (st.mult > 1 ? 'x' + st.mult + ' MULT' : '') + (st.mult > 1 && st.combo > 2 ? '   ' : '') + (st.combo > 2 && st.time - st.lastHitT < C.scoring.comboWindow ? 'COMBO ' + st.combo : '');
+    if (st.mult > 1 || st.combo > 1) {
+      const txt = (st.mult > 1 ? 'x' + st.mult + ' MULT' : '') + (st.mult > 1 && st.combo > 1 ? '   ' : '') + (st.combo > 1 && st.time - st.lastHitT < C.scoring.comboWindow ? 'COMBO ' + st.combo : '');
       label(c, txt, 24, 66, { align: 'left', size: 8, color: K.amber });
     }
     if (st.tilted) label(c, 'TILT', 156, 22, { size: 11, color: K.amber, spacing: 3 });

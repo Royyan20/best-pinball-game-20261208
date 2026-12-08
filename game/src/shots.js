@@ -1,5 +1,5 @@
 'use strict';
-// ?shot=start|play|multiball&seed=N : stages a fixed, seeded game state so screenshots are
+// ?shot=start|play|multiball|over&seed=N : stages a fixed, seeded game state so screenshots are
 // reproducible renders of this code. The frame is then drawn without advancing the simulation.
 const Shots = (() => {
   function ball(x, y, vx, vy, layer) {
@@ -20,6 +20,16 @@ const Shots = (() => {
       st.balls.push(ball(CONFIG.plunger.x, CONFIG.plunger.y, 0, 0));
       W.lanes[1].lit = true; W.standups[0].lit = true;
       return { t: 0.52 };
+    }
+    if (name === 'over') {
+      // final table state behind the game-over panel: a new high score was just set
+      st.mode = 'over'; st.overT = 3;
+      st.score = 214380; st.newHigh = true; st.high = 214380; st.ball = 4; st.ballsTotal = 4; st.extraAwarded = true;
+      st.mult = 1; st.bonusX = 1;
+      W.drops[0].down = true; W.drops[1].down = true; W.drops[3].down = true;
+      W.standups[2].lit = true; W.lanes[1].lit = true; W.lanes[2].lit = true; W.lanes[3].lit = true;
+      W.flippers[1].angle = W.flippers[1].rest;
+      return { t: 0.32 };
     }
     st.mode = 'play';
     if (name === 'multiball') {

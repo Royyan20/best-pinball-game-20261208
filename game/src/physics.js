@@ -48,6 +48,7 @@ const Physics = (() => {
     const impact = respond(b, dx, dy, minD - d, s.e, 0, 0);
     if (s.kind === 'sling' && impact > 60) {
       b.vx += dx * CONFIG.slingKick; b.vy += dy * CONFIG.slingKick;
+      capSpeed(b);
     }
     if (s.kind !== 'wall' && s.kind !== 'post' && s.kind !== 'gate' && impact > 25) events.push({ kind: s.kind, ref: s.ref, ball: b, speed: impact });
   }
@@ -61,6 +62,7 @@ const Physics = (() => {
     const impact = respond(b, dx, dy, minD - d, c.e, 0, 0);
     if (c.kind === 'bumper') {
       b.vx += dx * CONFIG.bumperKick; b.vy += dy * CONFIG.bumperKick;
+      capSpeed(b);
       events.push({ kind: 'bumper', ref: c.ref, ball: b, speed: impact });
     }
   }
@@ -115,20 +117,27 @@ const Physics = (() => {
   }
 
   // One fixed step. Substeps keep per-substep travel under half a ball radius (anti-tunnel).
+  // The substep count is sized from the speed cap itself, and every ball is re-capped inside
+  // the substep loop, so kicks stacking up within one step can never outrun that budget.
   function step(world, balls, dt, events) {
     let maxV = F.upSpeed * F.len;
-    for (const b of balls) if (!b.held) maxV = Math.max(maxV, Math.hypot(b.vx, b.vy));
-    const n = Math.min(10, Math.max(1, Math.ceil((maxV * dt) / (R / 2))));
+    for (const b of balls) if (!b.held) { capSpeed(b); maxV = Math.max(maxV, Math.hypot(b.vx, b.vy)); }
+    maxV = Math.min(maxV, P.maxSpeed);
+    const n = Math.min(24, Math.max(1, Math.ceil((maxV * dt) / (R / 2))));
     const h = dt / n;
     for (let k = 0; k < n; k++) {
       moveFlippers(world, h);
       for (const b of balls) {
         if (b.held) continue;
         b.vy += P.gravity * h;
+        capSpeed(b);
         b.x += b.vx * h; b.y += b.vy * h;
-        for (const s of world.segs) if (s.layer === b.layer) collideSeg(b, s, events);
-        for (const c of world.circles) if (c.layer === b.layer) collideCircle(b, c, events);
+        // Moving flippers first, static geometry last: whatever a flipper shoves the ball
+        // into, the walls get the final say on position in the same substep.
         if (b.layer === 0) for (const f of world.flippers) collideFlipper(b, f, events);
+        for (const c of world.circles) if (c.layer === b.layer) collideCircle(b, c, events);
+        for (const s of world.segs) if (s.layer === b.layer) collideSeg(b, s, events);
+        capSpeed(b);
       }
       for (let i = 0; i < balls.length; i++) {
         if (balls[i].held) continue;

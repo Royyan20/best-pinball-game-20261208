@@ -46,8 +46,14 @@ const Input = (() => {
     Sfx.unlock();
     if (startOrRestart()) { e.preventDefault(); return; }
     let z;
-    if (e.pointerType === 'mouse') z = e.button === 2 ? 'right' : e.button === 0 ? (zone(e.clientX, e.clientY) === 'plunger' && Game.laneBall() ? 'plunger' : 'left') : null;
-    else z = zone(e.clientX, e.clientY);
+    // Left click / touch use the side of the table that was clicked; right click is always the
+    // right flipper. The plunger strip only means "plunger" while a ball waits in the lane.
+    if (e.pointerType === 'mouse' && e.button === 2) z = 'right';
+    else if (e.pointerType === 'mouse' && e.button !== 0) z = null;
+    else {
+      z = zone(e.clientX, e.clientY);
+      if (z === 'plunger' && !Game.laneBall()) z = 'right';
+    }
     if (!z) return;
     touches.set(e.pointerId, z);
     if (z === 'plunger') Game.setPlunger(true); else Game.setFlipper(z, true);

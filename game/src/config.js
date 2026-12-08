@@ -40,7 +40,7 @@ const CONFIG = Object.freeze({
     [[361, 648], [361, 672], [311, 692]],                       // right divider + guide
     [[100, 392], [100, 244], [106, 214], [118, 192]],           // Drift Gate Orbit inner wall
     [[425, 585], [425, 780], [470, 780], [470, 205]],           // plunger lane
-    [[401, 518], [425, 497]],                                   // funnel: right of the ramp mouth feeds into it
+    [[412, 518], [425, 506]],                                   // funnel: right of the ramp mouth feeds into it
   ],
   laneGate: { a: [470, 224], b: [426, 250] },                   // one-way: launched balls pass upward only
   plunger: { x: 447.5, y: 770, chargeTime: 1.2, minV: 720, maxV: 1390 },
@@ -61,12 +61,12 @@ const CONFIG = Object.freeze({
 
   // Clipping Points: four drop targets on an arc whose concave side faces the flippers.
   dropTargets: [
-    { x: 124, y: 430, ang: 0.75 },
-    { x: 142, y: 447, ang: 0.42 },
-    { x: 164, y: 457, ang: 0.18 },
-    { x: 188, y: 460, ang: -0.02 },
+    { x: 118, y: 422, ang: 0.82 },
+    { x: 139, y: 444, ang: 0.5 },
+    { x: 164, y: 457, ang: 0.2 },
+    { x: 192, y: 461, ang: -0.04 },
   ],
-  dropHalf: 11,
+  dropHalf: 14,
 
   // Apex Targets: standups facing the left flipper.
   standups: [
@@ -91,9 +91,11 @@ const CONFIG = Object.freeze({
   ramp: {
     path: [[288, 164], [322, 157], [355, 162], [382, 179], [399, 208], [404, 250], [402, 330], [405, 415], [397, 468], [378, 514], [364, 560], [352, 596], [346, 624]],
     half: 15,
+    // Rails flare open toward the mouth so the whole 52-unit mouth leads inside them.
+    flare: { 8: 19, 9: 27, 10: 19 },
+    mouthIndex: 9,
     mouthY: 514,
-    mouthX: [360, 396],
-    feedPoint: [362, 166],
+    mouthX: [352, 404],
   },
 
   orbitSensor: { x0: 60, x1: 100, y: 262 },
@@ -106,7 +108,7 @@ const CONFIG = Object.freeze({
 
   ballSave: { launch: 6, multiball: 8 },
   balls: 3,
-  tilt: { decay: 0.4, limit: 3, lock: 3 },
+  tilt: { decay: 0.4, limit: 3 },
 
   colors: {
     page: '#0b1119',

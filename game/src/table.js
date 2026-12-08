@@ -24,14 +24,15 @@ const Table = (() => {
   }
 
   // Offset a centreline by +/- d using averaged vertex normals, for the two ramp rails.
-  function offsetPath(path, d) {
+  function offsetPath(path, d, flare) {
     const out = [];
     for (let i = 0; i < path.length; i++) {
       const p = path[Math.max(0, i - 1)], n = path[Math.min(path.length - 1, i + 1)];
       let dx = n[0] - p[0], dy = n[1] - p[1];
       const l = Math.hypot(dx, dy) || 1;
       dx /= l; dy /= l;
-      out.push([path[i][0] - dy * d, path[i][1] + dx * d]);
+      const w = flare && flare[i] ? flare[i] * Math.sign(d) : d;
+      out.push([path[i][0] - dy * w, path[i][1] + dx * w]);
     }
     return out;
   }
@@ -76,7 +77,9 @@ const Table = (() => {
     const m = C.ramp;
     circles.push({ x: m.mouthX[0] - 4, y: m.mouthY + 4, r: 4, e: 0.4, layer: 0, kind: 'post', ref: null });
     circles.push({ x: m.mouthX[1] + 4, y: m.mouthY + 4, r: 4, e: 0.4, layer: 0, kind: 'post', ref: null });
-    const railA = offsetPath(m.path, m.half), railB = offsetPath(m.path, -m.half);
+    const railA = offsetPath(m.path, m.half, m.flare), railB = offsetPath(m.path, -m.half, m.flare);
+    const k = m.mouthIndex;
+    const mouthBand = [railA[k - 1], railA[k], railB[k], railB[k - 1]];
     segs.push(...polyline(railA, { layer: 1, e: 0.3, r: 2 }));
     segs.push(...polyline(railB, { layer: 1, e: 0.3, r: 2 }));
 
@@ -86,7 +89,7 @@ const Table = (() => {
     });
 
     return {
-      segs, circles, flippers, bumpers, slings, drops, standups, arch, railA, railB,
+      segs, circles, flippers, bumpers, slings, drops, standups, arch, railA, railB, mouthBand,
       lanes: C.lanes.map((x, i) => ({ idx: i, x, y: C.laneY, lit: false, flash: 0 })),
       saucer: { x: C.saucer.x, y: C.saucer.y, r: C.saucer.r, lit: false, flash: 0 },
     };
