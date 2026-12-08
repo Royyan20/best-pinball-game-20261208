@@ -32,7 +32,7 @@ const CONFIG = Object.freeze({
   },
 
   // Outer shell. The arch spans the playfield and plunger lane.
-  arch: { cx: 265, cy: 205, rx: 205, ry: 172, steps: 36 },
+  arch: { cx: 265, cy: 205, rx: 205, ry: 172, steps: 120 },
   walls: [
     [[60, 205], [60, 585], [90, 622], [90, 800]],               // left wall, run-off deflector, left run-off outer
     [[425, 252], [425, 585], [390, 622], [390, 800]],           // right wall, deflector, right run-off outer
@@ -42,6 +42,9 @@ const CONFIG = Object.freeze({
     [[425, 585], [425, 780], [470, 780], [470, 205]],           // plunger lane
     [[412, 518], [425, 506]],                                   // funnel: right of the ramp mouth feeds into it
   ],
+  // How each wall above is smoothed: a number is the corner fillet radius, 'curve' a
+  // Catmull-Rom spline through the points. Same samples feed physics and rendering.
+  wallShape: [16, 16, 12, 12, 'curve', 10, 0],
   laneGate: { a: [470, 224], b: [426, 250] },                   // one-way: launched balls pass upward only
   plunger: { x: 447.5, y: 770, chargeTime: 1.2, minV: 720, maxV: 1390 },
 

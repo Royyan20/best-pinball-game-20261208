@@ -1,14 +1,25 @@
 'use strict';
-// Canvas drawing only. A cached static playfield (field, raised rails, flow arrows, labels),
-// then per frame: lit inserts, targets, bumpers, ball trails / lightning, balls, the glass ramp,
-// flippers, HUD and overlays. Calm palette (slate, teal, amber); depth comes from shadows,
-// bevels and specular highlights rather than extra colours.
+// Canvas drawing only. The table is painted top-down (physics space) into an offscreen field
+// canvas: a cached static floor with raised rails, then lit inserts, extruded targets, bumper
+// cylinders, slings, the elevated glass ramp, flippers and balls. That canvas is then warped
+// row by row onto the screen with a true perspective (homography) so the table recedes like a
+// real cabinet. Heights are drawn as extrusions toward the back of the table, which is what a
+// raised object shows when viewed from the player's end. HUD and overlays stay flat. Physics
+// never sees any of this. Calm palette (slate, teal, amber).
 const Render = (() => {
   const C = CONFIG, K = C.colors;
   const VIEW_H = C.HUD_H + C.H + C.FOOT_H;
   const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
   const TAU = Math.PI * 2;
-  let canvas, ctx, staticLayer = null, scale = 1, dpr = 1, shake = 0;
+  // Perspective: the far (top) edge is 1/(1+PA) as wide as the near edge; PF is the on-screen
+  // height of the table as a fraction of its plan height. HK turns a height into a plan-space
+  // offset toward the back of the table.
+  const PA = 0.22, PF = 0.84, HK = 0.6, CX = C.W / 2;
+  const T_TOP = C.HUD_H + (1 - PF) * C.H, T_BOT = C.HUD_H + C.H;
+  // heights of raised parts, in table units
+  const HT = { rail: 16, guide: 14, post: 14, bumper: 20, sling: 12, drop: 12, standup: 14, flipper: 10, gate: 6, ramp: 26, rampRail: 7 };
+  let canvas, ctx, staticLayer = null, backLayer = null, field = null, fctx = null, noiseTile = null;
+  let scale = 1, dpr = 1, shake = 0;
   // Render-side position history per ball (longer than the game's trail) for trails/lightning.
   const history = new WeakMap();
 
@@ -26,8 +37,52 @@ const Render = (() => {
     canvas.style.height = Math.round(VIEW_H * scale) + 'px';
     canvas.width = Math.round(C.W * scale * dpr);
     canvas.height = Math.round(VIEW_H * scale * dpr);
-    staticLayer = null;
+    field = document.createElement('canvas');
+    field.width = Math.round(C.W * scale * dpr); field.height = Math.round(C.H * scale * dpr);
+    fctx = field.getContext('2d');
+    staticLayer = null; backLayer = null;
+    rampCache.clear();
   }
+
+  // ---- perspective ----
+  const wOf = (v) => 1 + PA * (1 - v);
+  // plan point -> screen (logical px) plus the local horizontal scale
+  function project(x, y) {
+    const v = y / C.H, w = wOf(v);
+    return [CX + (x - CX) / w, (v * (T_BOT - T_TOP * (1 + PA)) + T_TOP * (1 + PA)) / w, 1 / w];
+  }
+  function vAt(Y) { return ((Y - T_TOP) * (1 + PA)) / (T_BOT - T_TOP * (1 + PA) + PA * Y); }
+  // screen (logical px) -> plan point
+  function toTable(X, Y) { const v = vAt(Y); return [CX + (X - CX) * wOf(v), v * C.H]; }
+  // on-screen vertical/horizontal scale ratio at plan row y (used to keep balls round)
+  function ratio(y) { return ((1 + PA) * PF) / wOf(y / C.H); }
+
+  // Warp the plan-space field canvas onto the screen one device row at a time.
+  function warp(dst, src, ox, oy) {
+    const S = scale * dpr, sh = src.height, sw = src.width;
+    const j0 = Math.floor((T_TOP + oy) * S), j1 = Math.ceil((T_BOT + oy) * S);
+    const step = 2;   // two device rows per strip: the edge steps are under 0.25 px
+    for (let j = j0; j < j1; j += step) {
+      const a = Math.max(0, vAt(j / S - oy)), b = Math.min(1, vAt((j + step) / S - oy));
+      if (b <= a) continue;
+      const half = CX / wOf((a + b) / 2);
+      dst.drawImage(src, 0, a * sh, sw, Math.max(0.01, (b - a) * sh), (CX - half + ox) * S, j, 2 * half * S, step);
+    }
+  }
+
+  // Ramp height along the ramp: zero at the mouth and at the exit, highest around the far turn.
+  function rampH(u) {
+    const m = C.ramp.mouthIndex;
+    return u >= m ? 0 : HT.ramp * Math.sin((Math.PI * Math.max(0, u)) / m);
+  }
+  function rampU(x, y) {
+    const S = Game.state.world.rampCenter;
+    let best = 1e9, u = 0;
+    for (const q of S) { const d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < best) { best = d; u = q[2]; } }
+    return u;
+  }
+  // plan-space lift of a ball centre (its radius above the floor, plus the ramp when riding it)
+  function ballLift(x, y, layer) { return (C.physics.ballR + (layer === 1 ? rampH(rampU(x, y)) : 0)) * HK; }
 
   function addShake(a) { shake = Math.min(8, shake + a); }
 
@@ -78,32 +133,73 @@ const Render = (() => {
     return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
   }
 
-  // A raised, glossy rail: soft cast shadow, dark base, lit body, specular line offset to the
-  // upper-left (the table's light comes from the top-left).
-  function tube(c, pts, w, tone, lift) {
-    const L = lift == null ? 1 : lift;
+  function mix(a, b, t) {
+    const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16);
+    const ch = (sh) => Math.round(((p >> sh) & 255) * (1 - t) + ((q >> sh) & 255) * t);
+    return 'rgb(' + ch(16) + ',' + ch(8) + ',' + ch(0) + ')';
+  }
+
+  // Canvas shadow offsets are in device pixels and ignore the transform.
+  function castShadow(c, blur, dx, dy, a) {
+    const S = scale * dpr;
+    c.shadowColor = 'rgba(0,0,0,' + (a == null ? 0.6 : a) + ')'; c.shadowBlur = blur * S;
+    c.shadowOffsetX = dx * S; c.shadowOffsetY = dy * S;
+  }
+
+  // A raised rail of height hz: a cast shadow on the floor, a shaded front wall (extruded toward
+  // the back of the table) and a glossy rounded top with a specular line. Light: top-left.
+  function tube(c, pts, w, tone, hz) {
+    const d = (hz == null ? HT.rail : hz) * HK;
     c.save();
     c.lineCap = 'round'; c.lineJoin = 'round';
-    c.shadowColor = 'rgba(0,0,0,0.65)'; c.shadowBlur = 5 * L; c.shadowOffsetX = 2 * L; c.shadowOffsetY = 3.5 * L;
+    castShadow(c, 3 + d * 0.5, 1 + d * 0.35, 1.5 + d * 0.5, 0.6);
     c.strokeStyle = tone.dark; c.lineWidth = w + 2.5;
     pathPoly(c, pts); c.stroke();
     c.shadowColor = 'transparent';
-    c.strokeStyle = tone.mid; c.lineWidth = w;
-    pathPoly(c, pts); c.stroke();
+    const n = Math.max(1, Math.ceil(d / 0.7));
+    for (let k = 1; k <= n; k++) {
+      c.save(); c.translate(0, (-d * k) / n);
+      c.strokeStyle = mix(tone.dark, tone.mid, 0.12 + 0.38 * (k / n)); c.lineWidth = w + 2;
+      pathPoly(c, pts); c.stroke();
+      c.restore();
+    }
+    c.translate(0, -d);
+    c.strokeStyle = tone.dark; c.lineWidth = w + 1.6; pathPoly(c, pts); c.stroke();
+    c.strokeStyle = tone.mid; c.lineWidth = w; pathPoly(c, pts); c.stroke();
     c.translate(-w * 0.16, -w * 0.2);
     c.strokeStyle = tone.hi; c.globalAlpha = 0.85; c.lineWidth = Math.max(1.1, w * 0.3);
     pathPoly(c, pts); c.stroke();
     c.restore();
   }
 
-  // Metal stud (posts, pivots): shadow, radial-lit body, rim.
-  function stud(c, x, y, r, tone) {
+  // Metal post of height hz: shadow, shaded cylinder wall, radial-lit domed top.
+  function stud(c, x, y, r, tone, hz) {
+    const d = (hz || 0) * HK;
     c.save();
-    c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 4; c.shadowOffsetX = 1.5; c.shadowOffsetY = 2.5;
-    const g = c.createRadialGradient(x - r * 0.4, y - r * 0.5, r * 0.1, x, y, r);
+    castShadow(c, 3 + d * 0.4, 1.2 + d * 0.35, 2 + d * 0.5, 0.6);
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI); c.lineTo(x - r, y - d); c.arc(x, y - d, r, Math.PI, TAU); c.closePath();
+    const sg = c.createLinearGradient(x - r, 0, x + r, 0);
+    sg.addColorStop(0, tone.mid); sg.addColorStop(0.35, mix(tone.mid, tone.hi, 0.3)); sg.addColorStop(1, tone.dark);
+    c.fillStyle = sg; c.fill();
+    c.shadowColor = 'transparent';
+    const g = c.createRadialGradient(x - r * 0.4, y - d - r * 0.5, r * 0.1, x, y - d, r);
     g.addColorStop(0, tone.hi); g.addColorStop(0.55, tone.mid); g.addColorStop(1, tone.dark);
-    c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+    c.fillStyle = g; c.beginPath(); c.arc(x, y - d, r, 0, TAU); c.fill();
     c.restore();
+  }
+
+  // Deterministic dither tile: breaks up 8-bit gradient banding on the floor without a pattern.
+  function makeNoise() {
+    const n = 128, cv = document.createElement('canvas');
+    cv.width = n; cv.height = n;
+    const x = cv.getContext('2d'), img = x.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) {
+      const r = noise(i, 3.17), lightPx = r > 0.5;
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = lightPx ? 255 : 0;
+      img.data[i * 4 + 3] = Math.round(Math.abs(r - 0.5) * 2 * 9);
+    }
+    x.putImageData(img, 0, 0);
+    return cv;
   }
 
   function chevron(c, x, y, ang, size, color, a, w) {
@@ -115,14 +211,13 @@ const Render = (() => {
     c.restore();
   }
 
-  // ---- static playfield, rendered once per resize ----
+  // ---- static playfield (plan space), rendered once per resize ----
   function buildStatic(world) {
     const cv = document.createElement('canvas');
-    cv.width = canvas.width; cv.height = canvas.height;
+    cv.width = field.width; cv.height = field.height;
     const c = cv.getContext('2d');
+    c.fillStyle = K.page; c.fillRect(0, 0, cv.width, cv.height);
     c.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-    c.fillStyle = K.page; c.fillRect(0, 0, C.W, VIEW_H);
-    c.translate(0, C.HUD_H);
 
     // cabinet bezel: beveled frame
     roundRect(c, 3, 3, C.W - 6, C.H - 1, 20);
@@ -131,30 +226,34 @@ const Render = (() => {
     c.fillStyle = bz; c.fill();
     c.strokeStyle = 'rgba(160,190,220,0.28)'; c.lineWidth = 1.5; c.stroke();
 
-    // playfield: vertical gradient, centre light pool, inner shadow at the edges
-    const field = world.arch.map((p) => [p[0], p[1]]).concat([[470, 800], [60, 800]]);
+    // playfield: smooth vertical gradient, a soft centre light pool, a dither film so neither
+    // gradient bands, and an inner shadow at the edges. No grid, no repeating pattern.
+    const floor = world.arch.map((p) => [p[0], p[1]]).concat([[470, 800], [60, 800]]);
     const g = c.createLinearGradient(0, 30, 0, 800);
-    g.addColorStop(0, K.fieldTop); g.addColorStop(1, K.fieldBot);
-    pathPoly(c, field, true); c.fillStyle = g; c.fill();
+    g.addColorStop(0, K.fieldTop); g.addColorStop(0.55, '#1b293c'); g.addColorStop(1, K.fieldBot);
+    pathPoly(c, floor, true); c.fillStyle = g; c.fill();
     c.save();
-    pathPoly(c, field, true); c.clip();
-    const pool = c.createRadialGradient(235, 380, 20, 235, 400, 330);
-    pool.addColorStop(0, 'rgba(110,190,200,0.12)'); pool.addColorStop(1, 'rgba(110,190,200,0)');
+    pathPoly(c, floor, true); c.clip();
+    const pool = c.createRadialGradient(235, 390, 10, 235, 400, 360);
+    pool.addColorStop(0, 'rgba(110,190,200,0.12)'); pool.addColorStop(0.5, 'rgba(110,190,200,0.055)'); pool.addColorStop(1, 'rgba(110,190,200,0)');
     c.fillStyle = pool; c.fillRect(40, 0, 440, 800);
-    // fine engineering grid, barely there, so the floor reads as a surface
-    c.strokeStyle = 'rgba(150,190,220,0.045)'; c.lineWidth = 1;
-    for (let x = 60; x < 470; x += 24) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 800); c.stroke(); }
-    for (let y = 30; y < 800; y += 24) { c.beginPath(); c.moveTo(40, y); c.lineTo(480, y); c.stroke(); }
-    // inner shadow: a thick blurred dark stroke along the field edge, clipped inside
-    c.shadowColor = 'rgba(0,0,0,0.9)'; c.shadowBlur = 26;
+    const warm = c.createRadialGradient(240, 700, 10, 240, 700, 230);
+    warm.addColorStop(0, 'rgba(240,179,91,0.05)'); warm.addColorStop(1, 'rgba(240,179,91,0)');
+    c.fillStyle = warm; c.fillRect(40, 400, 440, 400);
+    c.shadowColor = 'rgba(0,0,0,0.9)'; c.shadowBlur = 26 * scale * dpr;
     c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 22;
-    pathPoly(c, field, true); c.stroke();
+    pathPoly(c, floor, true); c.stroke();
+    c.shadowColor = 'transparent';
+    if (!noiseTile) noiseTile = makeNoise();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = c.createPattern(noiseTile, 'repeat'); c.fillRect(0, 0, cv.width, cv.height);
     c.restore();
 
-    // out-of-play pockets and the plunger lane sit lower: darker, with a top shadow
+    // out-of-play pockets (behind the run-off walls) and the plunger lane sit lower
+    const W0 = world.wallPaths[0], W1 = world.wallPaths[1];
     c.fillStyle = 'rgba(4,7,12,0.55)';
-    pathPoly(c, [[60, 585], [90, 622], [90, 800], [60, 800]], true); c.fill();
-    pathPoly(c, [[425, 585], [390, 622], [390, 800], [425, 800]], true); c.fill();
+    pathPoly(c, W0.filter((p) => p[1] >= 560).concat([[60, 800]]), true); c.fill();
+    pathPoly(c, W1.filter((p) => p[1] >= 560).concat([[425, 800]]), true); c.fill();
     const lane = c.createLinearGradient(425, 0, 470, 0);
     lane.addColorStop(0, 'rgba(0,0,0,0.5)'); lane.addColorStop(0.5, 'rgba(20,30,44,0.2)'); lane.addColorStop(1, 'rgba(0,0,0,0.5)');
     c.fillStyle = lane; c.fillRect(425, 205, 45, 575);
@@ -176,30 +275,42 @@ const Render = (() => {
     c.setLineDash([]);
     c.restore();
 
-    // sling bodies: raised plastic with a gradient top and a shadow
+    // sling bodies: raised plastic blocks (extruded walls, gradient top)
+    const sd = HT.sling * HK;
     for (const s of world.slings) {
       c.save();
-      c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 6; c.shadowOffsetX = 2; c.shadowOffsetY = 4;
+      castShadow(c, 6, 3, 5, 0.6);
+      pathPoly(c, s.pts, true); c.fillStyle = '#0f1620'; c.fill();
+      c.restore();
+      for (let k = 1, n = Math.ceil(sd / 0.7); k <= n; k++) {
+        c.save(); c.translate(0, (-sd * k) / n);
+        pathPoly(c, s.pts, true); c.fillStyle = mix('#111a25', '#2a3b50', k / n); c.fill();
+        c.restore();
+      }
+      c.save(); c.translate(0, -sd);
       pathPoly(c, s.pts, true);
       const sg = c.createLinearGradient(s.pts[0][0], s.pts[0][1], s.pts[2][0], s.pts[2][1]);
-      sg.addColorStop(0, '#2c4058'); sg.addColorStop(1, '#16202d');
+      sg.addColorStop(0, '#34506b'); sg.addColorStop(1, '#1a2533');
       c.fillStyle = sg; c.fill();
+      c.clip();
+      c.strokeStyle = 'rgba(200,225,245,0.28)'; c.lineWidth = 3; pathPoly(c, s.pts, true); c.stroke();
       c.restore();
-      c.save(); pathPoly(c, s.pts, true); c.clip();
-      c.strokeStyle = 'rgba(200,225,245,0.25)'; c.lineWidth = 3; pathPoly(c, s.pts, true); c.stroke();
-      c.restore();
-      tube(c, [s.pts[0], s.pts[1], s.pts[2]], 3, K.steel, 0.8);
+      tube(c, [s.pts[0], s.pts[1], s.pts[2]], 3, K.steel, HT.sling);
     }
 
-    // rails: steel outer walls, teal guide rails (orbit wall and inlane guides) so the paths read
-    tube(c, world.arch, 4.5, K.steel);
-    C.walls.forEach((w, i) => tube(c, w, i >= 2 && i <= 4 ? 4.5 : 4, i >= 2 && i <= 4 ? K.guide : K.steel));
+    // rails: steel outer walls, teal guide rails (orbit wall and inlane guides) so the paths
+    // read. These are the exact smoothed polylines the physics collides with.
+    tube(c, world.arch, 4.5, K.steel, HT.rail);
+    world.wallPaths.forEach((w, i) => {
+      const guide = i >= 2 && i <= 4;
+      tube(c, w, guide ? 4.5 : 4, guide ? K.guide : K.steel, guide ? HT.guide : HT.rail);
+    });
     for (const s of world.segs) {
       if (s.layer !== 0) continue;
-      if (s.kind === 'post') tube(c, [[s.ax, s.ay], [s.bx, s.by]], 5.5, K.steel, 1.2);
-      if (s.kind === 'gate') tube(c, [[s.ax, s.ay], [s.bx, s.by]], 2.5, K.guide, 0.6);
+      if (s.kind === 'post') tube(c, [[s.ax, s.ay], [s.bx, s.by]], 5.5, K.steel, HT.post);
+      if (s.kind === 'gate') tube(c, [[s.ax, s.ay], [s.bx, s.by]], 2.5, K.guide, HT.gate);
     }
-    for (const ci of world.circles) if (ci.kind === 'post') stud(c, ci.x, ci.y, ci.r + 1, K.steel);
+    for (const ci of world.circles) if (ci.kind === 'post') stud(c, ci.x, ci.y, ci.r + 1, K.steel, HT.post);
 
     // saucer chute: a dashed guide groove
     c.save();
@@ -231,6 +342,66 @@ const Render = (() => {
     return cv;
   }
 
+  // Screen-space cabinet around the tilted table: back wall above the far edge, inner side
+  // walls along the receding edges, chrome lockdown rails. Cached with the static layer.
+  function buildBack() {
+    const cv = document.createElement('canvas');
+    cv.width = canvas.width; cv.height = canvas.height;
+    const c = cv.getContext('2d');
+    c.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    c.fillStyle = K.page; c.fillRect(0, 0, C.W, VIEW_H);
+    const tl = project(0, 0), bl = project(0, C.H), tr = project(C.W, 0);
+    // back wall: a vertical panel; light falls off toward the top
+    const bw = c.createLinearGradient(0, C.HUD_H, 0, T_TOP);
+    bw.addColorStop(0, '#0b111a'); bw.addColorStop(1, '#1a2636');
+    c.fillStyle = bw; c.fillRect(0, C.HUD_H, C.W, T_TOP - C.HUD_H + 1);
+    // panel seams and a soft teal light bar washing the far end of the table
+    c.strokeStyle = 'rgba(160,190,220,0.08)'; c.lineWidth = 1;
+    for (let i = 1; i < 6; i++) { const x = tl[0] + ((tr[0] - tl[0]) * i) / 6; c.beginPath(); c.moveTo(x, C.HUD_H + 34); c.lineTo(x, T_TOP); c.stroke(); }
+    const bar = C.HUD_H + 26;
+    c.save();
+    c.shadowColor = K.teal; c.shadowBlur = 14 * scale * dpr;
+    roundRect(c, 70, bar - 2.5, C.W - 140, 5, 2.5); c.fillStyle = alpha(K.tealBright, 0.75); c.fill();
+    c.restore();
+    const wash = c.createLinearGradient(0, bar, 0, T_TOP);
+    wash.addColorStop(0, 'rgba(94,196,184,0.1)'); wash.addColorStop(1, 'rgba(94,196,184,0)');
+    c.fillStyle = wash; c.fillRect(tl[0], bar, tr[0] - tl[0], T_TOP - bar);
+    for (let i = 0; i < 9; i++) {
+      const x = 104 + i * 34, on = i % 4 === 0;
+      c.save();
+      if (on) { c.shadowColor = K.amber; c.shadowBlur = 8 * scale * dpr; }
+      c.fillStyle = on ? K.amber : '#2a3b50'; c.beginPath(); c.arc(x, bar + 18, 2.6, 0, TAU); c.fill();
+      c.restore();
+    }
+    label(c, 'DRIFT CIRCUIT  ·  TRACK 08', CX, bar + 40, { size: 8, color: 'rgba(157,177,197,0.55)', spacing: 4 });
+    // inner side walls: faces of the cabinet sides seen past the receding table edges
+    const lw = c.createLinearGradient(0, 0, tl[0], 0);
+    lw.addColorStop(0, '#0a0f16'); lw.addColorStop(1, '#16202d');
+    pathPoly(c, [[0, T_TOP], tl, bl, [0, T_BOT]], true); c.fillStyle = lw; c.fill();
+    const rw = c.createLinearGradient(C.W, 0, tr[0], 0);
+    rw.addColorStop(0, '#0d141e'); rw.addColorStop(1, '#273548');
+    pathPoly(c, [[C.W, T_TOP], tr, project(C.W, C.H), [C.W, T_BOT]], true); c.fillStyle = rw; c.fill();
+    // the far edge of the table meets the back wall in a shadow line
+    const sh = c.createLinearGradient(0, T_TOP - 10, 0, T_TOP);
+    sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.55)');
+    c.fillStyle = sh; c.fillRect(0, T_TOP - 10, C.W, 10);
+    return cv;
+  }
+
+  // chrome lockdown rails along the receding table edges, drawn over the warped table
+  function drawSideRails(c) {
+    const tl = project(1, 0), bl = project(1, C.H), tr = project(C.W - 1, 0), br = project(C.W - 1, C.H);
+    c.save(); c.lineCap = 'round';
+    for (const [a, b] of [[tl, bl], [tr, br]]) {
+      c.strokeStyle = '#0b1018'; c.lineWidth = 6; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+      c.strokeStyle = '#5c728a'; c.lineWidth = 3.4; c.stroke();
+      c.strokeStyle = 'rgba(225,238,250,0.75)'; c.lineWidth = 1; c.beginPath(); c.moveTo(a[0] - 0.6, a[1]); c.lineTo(b[0] - 0.6, b[1]); c.stroke();
+    }
+    c.strokeStyle = '#0b1018'; c.lineWidth = 5; c.beginPath(); c.moveTo(tl[0], tl[1]); c.lineTo(tr[0], tr[1]); c.stroke();
+    c.strokeStyle = '#4b5f75'; c.lineWidth = 2.6; c.stroke();
+    c.restore();
+  }
+
   // ---- dynamic pieces ----
   function glow(c, color, strength) { c.shadowColor = color; c.shadowBlur = 12 * strength; c.shadowOffsetX = 0; c.shadowOffsetY = 0; }
 
@@ -241,37 +412,49 @@ const Render = (() => {
       const lit = jack || f > 0;
       const acc = lit ? K.amber : K.teal, accB = lit ? K.amberBright : K.tealBright;
       const pulse = jack ? 0.6 + 0.4 * Math.sin(t * 6) : f;
+      const d = HT.bumper * HK, ty = b.y - d;
       // underglow pool on the floor
       const ug = c.createRadialGradient(b.x, b.y + 4, b.r * 0.6, b.x, b.y + 4, b.r * 2.1);
       ug.addColorStop(0, alpha(acc, 0.22 + 0.3 * pulse)); ug.addColorStop(1, alpha(acc, 0));
       c.fillStyle = ug; c.beginPath(); c.arc(b.x, b.y + 4, b.r * 2.1, 0, TAU); c.fill();
-      // skirt with cast shadow
+      // cylinder body: base circle to top circle, shaded across, with a cast shadow
       c.save();
-      c.shadowColor = 'rgba(0,0,0,0.7)'; c.shadowBlur = 8; c.shadowOffsetX = 3; c.shadowOffsetY = 6;
-      const sk = c.createLinearGradient(b.x, b.y - b.r, b.x, b.y + b.r);
-      sk.addColorStop(0, '#5a718b'); sk.addColorStop(0.5, '#2a394b'); sk.addColorStop(1, '#141c27');
-      c.fillStyle = sk; c.beginPath(); c.arc(b.x, b.y, b.r, 0, TAU); c.fill();
+      castShadow(c, 9, 4, 8, 0.7);
+      c.beginPath(); c.arc(b.x, b.y, b.r, 0, Math.PI); c.lineTo(b.x - b.r, ty); c.arc(b.x, ty, b.r, Math.PI, TAU); c.closePath();
+      const body = c.createLinearGradient(b.x - b.r, 0, b.x + b.r, 0);
+      body.addColorStop(0, '#3c5068'); body.addColorStop(0.3, '#5d7590'); body.addColorStop(0.75, '#223042'); body.addColorStop(1, '#101722');
+      c.fillStyle = body; c.fill();
       c.restore();
+      // lit band wrapping the front of the cylinder
+      c.save();
+      glow(c, accB, 0.5 + pulse);
+      c.strokeStyle = alpha(acc, 0.85); c.lineWidth = 2.4;
+      c.beginPath(); c.arc(b.x, b.y - d * 0.45, b.r - 0.6, 0.05, Math.PI - 0.05); c.stroke();
+      c.restore();
+      // top skirt disc
+      const sk = c.createLinearGradient(b.x, ty - b.r, b.x, ty + b.r);
+      sk.addColorStop(0, '#6a83a0'); sk.addColorStop(0.5, '#33465b'); sk.addColorStop(1, '#1a2431');
+      c.fillStyle = sk; c.beginPath(); c.arc(b.x, ty, b.r, 0, TAU); c.fill();
       // lit ring around the skirt
       c.save();
       glow(c, accB, 0.5 + pulse);
       c.strokeStyle = acc; c.lineWidth = 3;
-      c.beginPath(); c.arc(b.x, b.y, b.r - 3, 0, TAU); c.stroke();
+      c.beginPath(); c.arc(b.x, ty, b.r - 3, 0, TAU); c.stroke();
       c.restore();
       // cap: domed, lit from the top-left
       const cr = b.r - 7 + f * 1.5;
-      const cap = c.createRadialGradient(b.x - cr * 0.35, b.y - cr * 0.45, cr * 0.1, b.x, b.y, cr);
+      const cap = c.createRadialGradient(b.x - cr * 0.35, ty - cr * 0.45, cr * 0.1, b.x, ty, cr);
       cap.addColorStop(0, lit ? '#6a5a3e' : '#4a6582'); cap.addColorStop(0.7, lit ? '#3b3020' : '#24354a'); cap.addColorStop(1, '#151e2a');
-      c.fillStyle = cap; c.beginPath(); c.arc(b.x, b.y, cr, 0, TAU); c.fill();
+      c.fillStyle = cap; c.beginPath(); c.arc(b.x, ty, cr, 0, TAU); c.fill();
       c.lineWidth = 1.5;
-      c.strokeStyle = 'rgba(220,235,250,0.45)'; c.beginPath(); c.arc(b.x, b.y, cr, Math.PI * 1.05, Math.PI * 1.75); c.stroke();
-      c.strokeStyle = 'rgba(0,0,0,0.6)'; c.beginPath(); c.arc(b.x, b.y, cr, Math.PI * 0.05, Math.PI * 0.75); c.stroke();
+      c.strokeStyle = 'rgba(220,235,250,0.45)'; c.beginPath(); c.arc(b.x, ty, cr, Math.PI * 1.05, Math.PI * 1.75); c.stroke();
+      c.strokeStyle = 'rgba(0,0,0,0.6)'; c.beginPath(); c.arc(b.x, ty, cr, Math.PI * 0.05, Math.PI * 0.75); c.stroke();
       // inner accent ring + gloss
       c.strokeStyle = alpha(accB, 0.75 + 0.25 * pulse); c.lineWidth = 2;
-      c.beginPath(); c.arc(b.x, b.y, cr - 4, 0, TAU); c.stroke();
+      c.beginPath(); c.arc(b.x, ty, cr - 4, 0, TAU); c.stroke();
       c.fillStyle = 'rgba(255,255,255,0.22)';
-      c.beginPath(); c.ellipse(b.x - cr * 0.3, b.y - cr * 0.5, cr * 0.45, cr * 0.2, -0.5, 0, TAU); c.fill();
-      label(c, jack ? 'JACKPOT' : '100', b.x, b.y + 1, { size: jack ? 7.5 : 11, color: jack ? K.amberBright : K.text, spacing: jack ? 1 : 0.5 });
+      c.beginPath(); c.ellipse(b.x - cr * 0.3, ty - cr * 0.5, cr * 0.45, cr * 0.2, -0.5, 0, TAU); c.fill();
+      label(c, jack ? 'JACKPOT' : '100', b.x, b.y - HT.bumper * HK + 1, { size: jack ? 7.5 : 11, color: jack ? K.amberBright : K.text, spacing: jack ? 1 : 0.5 });
     }
   }
 
@@ -280,24 +463,31 @@ const Render = (() => {
       const p = s.pts, f = s.flash;
       c.save();
       if (f > 0) glow(c, K.amberBright, f);
-      tube(c, [p[0], p[2]], 4.5, f > 0 ? K.gold : K.guide, 0.7);
+      tube(c, [p[0], p[2]], 4.5, f > 0 ? K.gold : K.guide, HT.sling);
       c.restore();
     }
   }
 
-  // 3D block target: cast shadow, gradient body, specular top edge, coloured strike face.
-  function drawBlock(c, ref, half, h, body, face, edgeHi, a) {
-    c.save();
-    c.translate(ref.x, ref.y); c.rotate(ref.ang);
-    c.globalAlpha = a;
-    c.save();
-    c.shadowColor = 'rgba(0,0,0,0.7)'; c.shadowBlur = 5; c.shadowOffsetX = 2; c.shadowOffsetY = 3.5;
+  // 3D block target of height hz: cast shadow, extruded side wall, gradient top, specular top
+  // edge, coloured strike face.
+  function drawBlock(c, ref, half, h, body, face, edgeHi, hz) {
+    const d = hz * HK, n = Math.ceil(d / 0.7);
+    const at = (o) => { c.translate(ref.x, ref.y - o); c.rotate(ref.ang); };
+    c.save(); at(0);
+    castShadow(c, 5, 2.5, 5, 0.7);
+    roundRect(c, -half, -h / 2, half * 2, h, 3); c.fillStyle = '#0d141d'; c.fill();
+    c.restore();
+    for (let k = 1; k <= n; k++) {
+      c.save(); at((d * k) / n);
+      roundRect(c, -half, -h / 2, half * 2, h, 3); c.fillStyle = mix('#0f1722', body[1], 0.35 + 0.4 * (k / n)); c.fill();
+      c.restore();
+    }
+    c.save(); at(d);
     roundRect(c, -half, -h / 2, half * 2, h, 3);
     const g = c.createLinearGradient(0, -h / 2, 0, h / 2);
     g.addColorStop(0, body[0]); g.addColorStop(1, body[1]);
     c.fillStyle = g; c.fill();
-    c.restore();
-    c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 1; roundRect(c, -half, -h / 2, half * 2, h, 3); c.stroke();
+    c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 1; c.stroke();
     c.strokeStyle = edgeHi; c.lineWidth = 1.4;
     c.beginPath(); c.moveTo(-half + 3, -h / 2 + 1.2); c.lineTo(half - 3, -h / 2 + 1.2); c.stroke();
     if (face) {
@@ -319,16 +509,16 @@ const Render = (() => {
       } else {
         c.save();
         if (d.flash > 0) glow(c, K.amberBright, d.flash);
-        drawBlock(c, d, C.dropHalf, 12, d.flash > 0 ? ['#ffd596', '#a86f2a'] : ['#4d7390', '#1d2d40'], d.flash > 0 ? K.amberBright : K.amber, 'rgba(220,240,255,0.7)', 1);
+        drawBlock(c, d, C.dropHalf, 12, d.flash > 0 ? ['#ffd596', '#a86f2a'] : ['#4d7390', '#1d2d40'], d.flash > 0 ? K.amberBright : K.amber, 'rgba(220,240,255,0.7)', HT.drop);
         c.restore();
       }
-      label(c, String(d.idx + 1), d.x + Math.sin(d.ang) * 16, d.y - Math.cos(d.ang) * 16, { size: 8, color: d.down ? K.amber : K.textDim, spacing: 0 });
+      label(c, String(d.idx + 1), d.x + Math.sin(d.ang) * 16, d.y - Math.cos(d.ang) * 16 - (d.down ? 0 : HT.drop * HK), { size: 8, color: d.down ? K.amber : K.textDim, spacing: 0 });
     });
     st.world.standups.forEach((s) => {
       c.save();
       const on = s.lit || s.flash > 0;
       if (on) glow(c, K.amberBright, s.lit ? 0.7 : s.flash);
-      drawBlock(c, s, C.standupHalf, 11, on ? ['#ffd596', '#b9792e'] : ['#4d7390', '#1d2d40'], on ? '#fff1d6' : K.teal, 'rgba(220,240,255,0.7)', 1);
+      drawBlock(c, s, C.standupHalf, 11, on ? ['#ffd596', '#b9792e'] : ['#4d7390', '#1d2d40'], on ? '#fff1d6' : K.teal, 'rgba(220,240,255,0.7)', HT.standup);
       c.restore();
     });
     for (const l of st.world.lanes) {
@@ -376,40 +566,82 @@ const Render = (() => {
     if (lit) label(c, 'LOCK', s.x, s.y + 1, { size: 8, color: K.amberBright, spacing: 1 });
   }
 
-  // Glass ramp: tinted band, raised glossy rails, running chevrons up the ramp; glows while a
-  // ball rides it.
+  // Elevated glass ramp: it rises from the mouth, peaks round the far turn and comes back down
+  // to the exit. Drawn lifted by its height with a cast shadow on the floor, support posts,
+  // raised glossy rails and running chevrons; glows while a ball rides it.
+  // The ramp body only changes with lit/riding, so each variant is painted once and cached.
+  const rampCache = new Map();
   function drawRamp(c, st, t) {
-    const A = st.world.railA, B = st.world.railB;
+    const W = st.world, M = W.rampCenter;
+    const up = (p, i) => [p[0], p[1] - rampH(M[i][2]) * HK];
+    const mid = M.map(up);
     const riding = st.balls.some((b) => b.layer === 1);
-    const tone = st.rampLit ? K.amber : K.teal;
-    const band = A.concat(B.slice().reverse());
+    const key = (st.rampLit ? 'L' : 'd') + (riding ? 'R' : 'i') + field.width;
+    let body = rampCache.get(key);
+    if (!body) {
+      // cache only the ramp's bounding box (plus glow/shadow margin) to keep the blit small
+      const xs = W.railA.concat(W.railB).map((p) => p[0]), ys = W.railA.concat(W.railB).map((p) => p[1]);
+      const S = scale * dpr, x0 = Math.min(...xs) - 30, y0 = Math.min(...ys) - 40;
+      body = document.createElement('canvas');
+      body.width = Math.ceil((Math.max(...xs) + 30 - x0) * S); body.height = Math.ceil((Math.max(...ys) + 30 - y0) * S);
+      body.ox = Math.floor(x0 * S); body.oy = Math.floor(y0 * S);
+      const bc = body.getContext('2d');
+      bc.setTransform(S, 0, 0, S, -body.ox, -body.oy);
+      paintRamp(bc, W, mid, st.rampLit, riding);
+      rampCache.set(key, body);
+    }
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(body, body.ox, body.oy); c.restore();
+    // chevrons along the deck pointing up the ramp (toward the exit), lit in sequence
+    const top = C.ramp.mouthIndex;
+    let k = 0;
+    for (let i = M.length - 1; i > 0; i--) {
+      if (M[i][2] > top || M[i][2] < 1.5 || i % 7) continue;
+      const a = mid[i], b = mid[i - 1];
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const run = ((k - t * 8) % 7 + 7) % 7;
+      chevron(c, a[0], a[1], ang, 5.5, st.rampLit || riding ? K.amberBright : K.tealBright, run < 1.2 ? 1 : 0.4, 2.6);
+      k++;
+    }
+  }
+
+  function paintRamp(c, W, mid, lit, riding) {
+    const M = W.rampCenter;
+    const up = (p, i) => [p[0], p[1] - rampH(M[i][2]) * HK];
+    const A = W.railA.map(up), B = W.railB.map(up);
+    const tone = lit ? K.amber : K.teal;
+    // floor shadow: the band dropped to the floor, pushed down-right by height
+    const drop = (p, i) => { const h = rampH(M[i][2]); return [p[0] + h * 0.3, p[1] + h * 0.45]; };
     c.save();
-    c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = 14; c.shadowOffsetX = 4; c.shadowOffsetY = 8;
-    pathPoly(c, band, true);
-    c.fillStyle = alpha(tone, riding ? 0.2 : 0.11); c.fill();
+    c.filter = 'blur(' + (3 * scale * dpr).toFixed(1) + 'px)';
+    pathPoly(c, W.railA.map(drop).concat(W.railB.map(drop).reverse()), true);
+    c.fillStyle = 'rgba(0,0,0,0.38)'; c.fill();
+    c.restore();
+    // support posts where the ramp is high
+    for (let i = 4; i < M.length; i += 9) {
+      const h = rampH(M[i][2]) * HK;
+      if (h < 5) continue;
+      for (const R of [W.railA, W.railB]) {
+        const p = R[i];
+        c.strokeStyle = '#121a24'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(p[0], p[1] - h); c.stroke();
+        c.strokeStyle = '#7d93ab'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(p[0] - 0.5, p[1]); c.lineTo(p[0] - 0.5, p[1] - h); c.stroke();
+      }
+    }
+    // the glass deck
+    c.save();
+    pathPoly(c, A.concat(B.slice().reverse()), true);
+    c.fillStyle = alpha(tone, riding ? 0.22 : 0.13); c.fill();
     c.restore();
     if (riding) {
       c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-      glow(c, st.rampLit ? K.amberBright : K.tealBright, 1.2);
-      c.strokeStyle = alpha(st.rampLit ? K.amberBright : K.tealBright, 0.35); c.lineWidth = 10;
-      pathPoly(c, C.ramp.path); c.stroke();
+      glow(c, lit ? K.amberBright : K.tealBright, 1.2);
+      c.strokeStyle = alpha(lit ? K.amberBright : K.tealBright, 0.35); c.lineWidth = 10;
+      pathPoly(c, mid); c.stroke();
       c.restore();
     }
-    const rail = st.rampLit ? K.gold : K.guide;
-    tube(c, A, 4, rail, 1.6);
-    tube(c, B, 4, rail, 1.6);
-    // chevrons along the centreline pointing up the ramp (toward the exit), lit in sequence
-    const P = C.ramp.path, top = C.ramp.mouthIndex;
-    let k = 0;
-    for (let i = top; i >= 2; i--) {
-      const a = P[i], b = P[i - 1];
-      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const run = ((k - t * 8) % 7 + 7) % 7;
-      const on = run < 1.2 ? 1 : 0.4;
-      chevron(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, ang, 5.5, st.rampLit || riding ? K.amberBright : K.tealBright, on, 2.6);
-      k++;
-    }
-    label(c, 'POWER SLIDE RAMP', 404, 370, { rot: -Math.PI / 2 + 0.03, size: 8.5, color: st.rampLit ? K.amberBright : K.tealBright, spacing: 1.8 });
+    const rail = lit ? K.gold : K.guide;
+    tube(c, A, 4, rail, HT.rampRail);
+    tube(c, B, 4, rail, HT.rampRail);
+    label(c, 'POWER SLIDE RAMP', 404, 370 - rampH(rampU(404, 370)) * HK, { rot: -Math.PI / 2 + 0.03, size: 8.5, color: lit ? K.amberBright : K.tealBright, spacing: 1.8 });
   }
 
   // Orbit channel lights up while a ball is travelling it.
@@ -419,7 +651,7 @@ const Render = (() => {
     c.save(); c.lineCap = 'round';
     glow(c, K.tealBright, 1.2);
     c.strokeStyle = alpha(K.tealBright, 0.3); c.lineWidth = 12;
-    c.beginPath(); c.moveTo(80, 395); c.lineTo(80, 230); c.quadraticCurveTo(84, 150, 140, 95); c.stroke();
+    c.beginPath(); c.moveTo(80, 395); c.lineTo(80, 240); c.bezierCurveTo(80, 170, 100, 128, 140, 95); c.stroke();
     c.restore();
   }
 
@@ -458,22 +690,28 @@ const Render = (() => {
       c.arc(L, 0, rt, -Math.PI / 2, Math.PI / 2);
       c.closePath();
     };
-    c.save();
-    c.translate(f.x, f.y); c.rotate(a);
-    c.save();
-    c.shadowColor = 'rgba(0,0,0,0.75)'; c.shadowBlur = 7;
-    c.shadowOffsetX = 3 * scale * dpr; c.shadowOffsetY = 5 * scale * dpr;   // shadow offsets ignore the transform
+    const d = HT.flipper * HK, n = Math.ceil(d / 0.7);
+    const at = (o) => { c.translate(f.x, f.y - o); c.rotate(a); };
+    c.save(); at(0);
+    castShadow(c, 7, 3, 6, 0.75);
+    shape(); c.fillStyle = '#0b1118'; c.fill();
+    c.restore();
+    for (let k = 1; k <= n; k++) {
+      c.save(); at((d * k) / n);
+      shape(); c.fillStyle = mix('#0d141c', tone[2], 0.4 + 0.5 * (k / n)); c.fill();
+      c.restore();
+    }
+    c.save(); at(d);
     shape();
     const g = c.createLinearGradient(0, -rb, 0, rb);
     g.addColorStop(0, tone[0]); g.addColorStop(0.45, tone[1]); g.addColorStop(1, tone[2]);
     c.fillStyle = g; c.fill();
-    c.restore();
     c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 1.4; shape(); c.stroke();
     // specular streak along the top edge
     c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 1.6; c.lineCap = 'round';
     c.beginPath(); c.moveTo(2, -rb + 2.6); c.lineTo(L - 4, -rt + 2); c.stroke();
     c.restore();
-    stud(c, f.x, f.y, 3.6, K.steel);
+    stud(c, f.x, f.y - HT.flipper * HK, 3.6, K.steel, 2);
   }
 
   // Remember recent positions per ball (render-side only) for the trail and lightning.
@@ -554,33 +792,47 @@ const Render = (() => {
     c.restore();
   }
 
+  // The ball is a sphere resting on the floor (or riding the raised ramp): its centre is drawn
+  // lifted by its height, its contact shadow stays on the floor, and it is pre-stretched by the
+  // inverse of the local perspective squash so it lands on screen perfectly round.
   function drawBall(c, b, t, idx) {
     const speed = Math.hypot(b.vx, b.vy);
-    const pts = b.held ? [] : recordHistory(b);
+    const lift = ballLift(b.x, b.y, b.layer);
     if (!b.held) {
+      const pts = recordHistory(b).map((p) => [p[0], p[1] - (b.layer === 1 ? ballLift(p[0], p[1], 1) : lift)]);
       drawTrail(c, pts, speed);
       drawLightning(c, pts, speed, t, idx);
     }
-    const R = C.physics.ballR * (b.layer === 1 ? 1.1 : 1);
-    // contact shadow (further away when the ball is up on the ramp)
-    const off = b.layer === 1 ? 6 : 3;
-    c.fillStyle = 'rgba(0,0,0,0.45)';
-    c.beginPath(); c.ellipse(b.x + off * 0.7, b.y + off, R * 0.95, R * 0.75, 0, 0, TAU); c.fill();
-    // chrome: bright top-left, dark rim, horizon band, rim light from the teal floor
-    const g = c.createRadialGradient(b.x - R * 0.35, b.y - R * 0.4, R * 0.1, b.x, b.y, R);
+    const R = C.physics.ballR;
+    const floorLift = b.layer === 1 ? lift - R * HK : 0;
+    const k = 1 / ratio(b.y);
+    // contact shadow on whatever the ball rests on, cast down-right by the top-left light
+    c.save();
+    c.translate(b.x + 2.5 + floorLift * 0.3, b.y + 3 - floorLift + floorLift * 0.45);
+    c.scale(1, k);
+    const sg = c.createRadialGradient(0, 0, 1, 0, 0, R * 1.15);
+    sg.addColorStop(0, 'rgba(0,0,0,0.6)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sg; c.beginPath(); c.ellipse(0, 0, R * 1.15, R * 0.8, 0, 0, TAU); c.fill();
+    c.restore();
+    c.save();
+    c.translate(b.x, b.y - lift);
+    c.scale(1, k);
+    // chrome: bright top-left, dark rim, rim light from the teal floor
+    const g = c.createRadialGradient(-R * 0.35, -R * 0.4, R * 0.1, 0, 0, R);
     g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, '#dfe7ef'); g.addColorStop(0.75, '#7d8b9a'); g.addColorStop(1, '#2b3541');
     c.fillStyle = g;
-    c.beginPath(); c.arc(b.x, b.y, R, 0, TAU); c.fill();
+    c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
     c.strokeStyle = alpha(K.tealBright, 0.55); c.lineWidth = 1.2;
-    c.beginPath(); c.arc(b.x, b.y, R - 0.6, Math.PI * 0.15, Math.PI * 0.85); c.stroke();
+    c.beginPath(); c.arc(0, 0, R - 0.6, Math.PI * 0.15, Math.PI * 0.85); c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.95)';
-    c.beginPath(); c.ellipse(b.x - R * 0.35, b.y - R * 0.42, R * 0.28, R * 0.18, -0.6, 0, TAU); c.fill();
+    c.beginPath(); c.ellipse(-R * 0.35, -R * 0.42, R * 0.28, R * 0.18, -0.6, 0, TAU); c.fill();
+    c.restore();
   }
 
   function drawPlunger(c, st) {
     const ch = st.plunger.charge;
     const y = 781 + ch * 14;
-    stud(c, 447.5, y + 2, 7, K.steel);
+    stud(c, 447.5, y + 2, 7, K.steel, 6);
     c.fillStyle = K.wallSoft; c.fillRect(445.5, y + 7, 4, 12);
     if (st.plunger.charging || ch > 0) {
       roundRect(c, 473, 618, 6, 154, 3); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fill();
@@ -590,10 +842,12 @@ const Render = (() => {
     }
   }
 
+  // score pop-ups float above the table, so they are placed in screen space at the projected point
   function drawFloaters(c, st) {
     for (const f of st.floaters) {
+      const [x, y, k] = project(f.x, f.y - 12 * HK);
       c.globalAlpha = Math.min(1, f.t * 2);
-      label(c, f.text, f.x, f.y, { size: f.amber ? 11 : 10, color: f.amber ? K.amberBright : K.text, weight: 800, spacing: 0.5, haloW: 3.5 });
+      label(c, f.text, x, y, { size: (f.amber ? 11 : 10) * (0.5 + 0.5 * k), color: f.amber ? K.amberBright : K.text, weight: 800, spacing: 0.5, haloW: 3.5 });
     }
     c.globalAlpha = 1;
   }
@@ -706,29 +960,43 @@ const Render = (() => {
   }
 
   function frame(st, t, dt) {
+    if (!staticLayer) { staticLayer = buildStatic(st.world); backLayer = buildBack(); }
+    // 1) the table, top-down, into the plan-space field canvas
+    const f = fctx;
+    f.setTransform(1, 0, 0, 1, 0, 0);
+    f.drawImage(staticLayer, 0, 0);
+    f.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    f.save();
+    drawInserts(f, st, t);
+    drawOrbitLight(f, st);
+    drawSlings(f, st);
+    drawTargets(f, st, t);
+    drawSaucer(f, st, t);
+    drawFlipper(f, st.world.flippers[0], 'left');
+    drawFlipper(f, st.world.flippers[1], 'right');
+    drawPlunger(f, st);
+    // balls behind a bumper are hidden by its body; the rest stand in front of it
+    const behind = (b) => st.world.bumpers.some((u) => b.y < u.y && Math.abs(b.x - u.x) < u.r + C.physics.ballR);
+    st.balls.forEach((b, i) => { if (b.layer === 0 && behind(b)) drawBall(f, b, t, i); });
+    drawBumpers(f, st, t);
+    st.balls.forEach((b, i) => { if (b.layer === 0 && !behind(b)) drawBall(f, b, t, i); });
+    drawRamp(f, st, t);
+    st.balls.forEach((b, i) => { if (b.layer === 1) drawBall(f, b, t, i); });
+    Particles.draw(f, K);
+    f.restore();
+    // 2) cabinet, then the table warped into perspective, then flat overlays
     const c = ctx;
-    if (!staticLayer) staticLayer = buildStatic(st.world);
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(staticLayer, 0, 0);
-    c.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    c.drawImage(backLayer, 0, 0);
     shake = Math.max(0, shake - dt * 30);
     const sx = shake > 0.2 ? Math.sin(t * 91) * shake * 0.6 : 0, sy = shake > 0.2 ? Math.cos(t * 77) * shake * 0.6 : 0;
-    c.save();
-    c.translate(sx, C.HUD_H + sy);
-    drawInserts(c, st, t);
-    drawOrbitLight(c, st);
-    drawSlings(c, st);
-    drawTargets(c, st, t);
-    drawSaucer(c, st, t);
-    drawBumpers(c, st, t);
-    st.balls.forEach((b, i) => { if (b.layer === 0) drawBall(c, b, t, i); });
-    drawRamp(c, st, t);
-    st.balls.forEach((b, i) => { if (b.layer === 1) drawBall(c, b, t, i); });
-    drawFlipper(c, st.world.flippers[0], 'left');
-    drawFlipper(c, st.world.flippers[1], 'right');
-    drawPlunger(c, st);
-    Particles.draw(c, K);
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low';
+    warp(c, field, sx, sy);
+    c.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    drawSideRails(c);
     drawFloaters(c, st);
+    c.save();
+    c.translate(0, C.HUD_H);
     if (st.endBonus) drawEndBonus(c, st); else drawBanner(c, st);
     if (st.mode === 'attract') drawAttract(c, st, t);
     if (st.mode === 'over') drawOver(c, st, t);
@@ -738,5 +1006,5 @@ const Render = (() => {
     drawFooter(c);
   }
 
-  return { init, resize, frame, addShake, VIEW_H };
+  return { init, resize, frame, addShake, toTable, VIEW_H };
 })();

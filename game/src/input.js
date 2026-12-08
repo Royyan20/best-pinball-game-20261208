@@ -34,8 +34,8 @@ const Input = (() => {
   // Map a client point to table units to decide which control a touch/click means.
   function zone(clientX, clientY) {
     const r = canvas.getBoundingClientRect();
-    const x = ((clientX - r.left) / r.width) * CONFIG.W;
-    const y = ((clientY - r.top) / r.height) * Render.VIEW_H - CONFIG.HUD_H;
+    // the table is drawn in perspective; map the screen point back onto the plan
+    const [x, y] = Render.toTable(((clientX - r.left) / r.width) * CONFIG.W, ((clientY - r.top) / r.height) * Render.VIEW_H);
     if (x > 425 && y > 300) return 'plunger';
     return x < CONFIG.W / 2 ? 'left' : 'right';
   }

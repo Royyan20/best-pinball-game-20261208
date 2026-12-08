@@ -23,18 +23,78 @@ const Table = (() => {
     return pts;
   }
 
-  // Offset a centreline by +/- d using averaged vertex normals, for the two ramp rails.
-  function offsetPath(path, d, flare) {
+  // ---- smooth curves: every wall the ball can touch is built from these samples, and the
+  // renderer draws the very same samples, so a smooth-looking rail is a smooth collider. ----
+
+  // Round each interior corner with a quadratic fillet of radius r (capped at 45% of each
+  // neighbouring segment so consecutive fillets never overlap). Endpoints stay exactly put.
+  function fillet(pts, r) {
+    if (pts.length < 3 || !r) return pts.map((p) => [p[0], p[1]]);
+    const out = [[pts[0][0], pts[0][1]]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], p = pts[i], b = pts[i + 1];
+      const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+      const rr = Math.min(r, la * 0.45, lb * 0.45);
+      const p0 = [p[0] + ((a[0] - p[0]) / la) * rr, p[1] + ((a[1] - p[1]) / la) * rr];
+      const p2 = [p[0] + ((b[0] - p[0]) / lb) * rr, p[1] + ((b[1] - p[1]) / lb) * rr];
+      const n = Math.max(4, Math.ceil(rr / 2.5));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n, u = 1 - t;
+        out.push([u * u * p0[0] + 2 * u * t * p[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p[1] + t * t * p2[1]]);
+      }
+    }
+    const e = pts[pts.length - 1];
+    out.push([e[0], e[1]]);
+    return out;
+  }
+
+  // Centripetal Catmull-Rom through every control point (no overshoot, no cusps), sampled
+  // about every `step` units. Each sample carries u = segment index + fraction, so per-vertex
+  // settings (ramp flare) can be interpolated along the curve.
+  function curve(P, step) {
     const out = [];
-    for (let i = 0; i < path.length; i++) {
-      const p = path[Math.max(0, i - 1)], n = path[Math.min(path.length - 1, i + 1)];
+    const at = (i) => {
+      if (i < 0) return [2 * P[0][0] - P[1][0], 2 * P[0][1] - P[1][1]];
+      if (i >= P.length) { const a = P[P.length - 1], b = P[P.length - 2]; return [2 * a[0] - b[0], 2 * a[1] - b[1]]; }
+      return P[i];
+    };
+    const lerp = (a, b, ta, tb, t) => (tb - ta < 1e-9 ? a : [a[0] + ((b[0] - a[0]) * (t - ta)) / (tb - ta), a[1] + ((b[1] - a[1]) * (t - ta)) / (tb - ta)]);
+    for (let i = 0; i < P.length - 1; i++) {
+      const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+      const d = (a, b) => Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])) || 1e-4;
+      const t0 = 0, t1 = t0 + d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+      const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+      for (let k = 0; k < n; k++) {
+        const t = t1 + ((t2 - t1) * k) / n;
+        const A1 = lerp(p0, p1, t0, t1, t), A2 = lerp(p1, p2, t1, t2, t), A3 = lerp(p2, p3, t2, t3, t);
+        const B1 = lerp(A1, A2, t0, t2, t), B2 = lerp(A2, A3, t1, t3, t);
+        const q = lerp(B1, B2, t1, t2, t);
+        out.push([q[0], q[1], i + k / n]);
+      }
+    }
+    const e = P[P.length - 1];
+    out.push([e[0], e[1], P.length - 1]);
+    return out;
+  }
+
+  function smoothWall(pts, shape) {
+    if (shape === 'curve') return curve(pts, 4).map((q) => [q[0], q[1]]);
+    return fillet(pts, shape || 0);
+  }
+
+  // Offset a sampled centreline by +/- the local half-width (flare interpolated by u) along
+  // averaged normals, for the two ramp rails.
+  function offsetCurve(samples, sign, half, flare) {
+    const wAt = (i) => (flare && flare[i]) || half;
+    return samples.map((q, i) => {
+      const p = samples[Math.max(0, i - 1)], n = samples[Math.min(samples.length - 1, i + 1)];
       let dx = n[0] - p[0], dy = n[1] - p[1];
       const l = Math.hypot(dx, dy) || 1;
       dx /= l; dy /= l;
-      const w = flare && flare[i] ? flare[i] * Math.sign(d) : d;
-      out.push([path[i][0] - dy * w, path[i][1] + dx * w]);
-    }
-    return out;
+      const i0 = Math.floor(q[2]), f = q[2] - i0;
+      const w = (wAt(i0) * (1 - f) + wAt(i0 + 1) * f) * sign;
+      return [q[0] - dy * w, q[1] + dx * w];
+    });
   }
 
   function lineTarget(t, half, kind, idx) {
@@ -47,7 +107,8 @@ const Table = (() => {
     const segs = [], circles = [];
     const arch = archPoints();
     segs.push(...polyline(arch));
-    for (const w of C.walls) segs.push(...polyline(w));
+    const wallPaths = C.walls.map((w, i) => smoothWall(w, C.wallShape[i]));
+    for (const w of wallPaths) segs.push(...polyline(w));
     const g = C.laneGate;
     segs.push(seg(g.a[0], g.a[1], g.b[0], g.b[1], { oneWay: true, kind: 'gate' }));
 
@@ -77,9 +138,12 @@ const Table = (() => {
     const m = C.ramp;
     circles.push({ x: m.mouthX[0] - 4, y: m.mouthY + 4, r: 4, e: 0.4, layer: 0, kind: 'post', ref: null });
     circles.push({ x: m.mouthX[1] + 4, y: m.mouthY + 4, r: 4, e: 0.4, layer: 0, kind: 'post', ref: null });
-    const railA = offsetPath(m.path, m.half, m.flare), railB = offsetPath(m.path, -m.half, m.flare);
+    const rampCenter = curve(m.path, 5);
+    const railA = offsetCurve(rampCenter, 1, m.half, m.flare), railB = offsetCurve(rampCenter, -1, m.half, m.flare);
+    // band between the rails over the last path segment above the mouth (fallback entry zone)
     const k = m.mouthIndex;
-    const mouthBand = [railA[k - 1], railA[k], railB[k], railB[k - 1]];
+    const inBand = rampCenter.map((q, i) => (q[2] >= k - 1 && q[2] <= k ? i : -1)).filter((i) => i >= 0);
+    const mouthBand = inBand.map((i) => railA[i]).concat(inBand.slice().reverse().map((i) => railB[i]));
     segs.push(...polyline(railA, { layer: 1, e: 0.3, r: 2 }));
     segs.push(...polyline(railB, { layer: 1, e: 0.3, r: 2 }));
 
@@ -89,7 +153,7 @@ const Table = (() => {
     });
 
     return {
-      segs, circles, flippers, bumpers, slings, drops, standups, arch, railA, railB, mouthBand,
+      segs, circles, flippers, bumpers, slings, drops, standups, arch, wallPaths, rampCenter, railA, railB, mouthBand,
       lanes: C.lanes.map((x, i) => ({ idx: i, x, y: C.laneY, lit: false, flash: 0 })),
       saucer: { x: C.saucer.x, y: C.saucer.y, r: C.saucer.r, lit: false, flash: 0 },
     };
