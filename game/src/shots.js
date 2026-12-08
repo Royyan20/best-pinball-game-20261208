@@ -56,7 +56,7 @@ const Shots = (() => {
     W.standups[0].lit = true; W.standups[1].lit = true;
     W.lanes[0].lit = true; W.lanes[2].lit = true;
     W.bumpers[2].flash = 0.9;
-    st.balls.push(ball(286, 352, 260, -640, 0));
+    st.balls.push(ball(286, 352, 470, -1180, 0));   // a fast shot, so the lightning trail shows
     W.flippers[0].pressed = true; W.flippers[0].angle = W.flippers[0].up + 0.18;
     Game.floater(318, 258, '+300  x4', false);
     Game.floater(126, 400, '+750', true);
