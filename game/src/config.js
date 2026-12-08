@@ -1,0 +1,126 @@
+'use strict';
+// Single source of truth: table coordinates (480 x 800 table units, origin top-left),
+// physics tuning, scoring values and the calm palette. Other files read, never write, this.
+const CONFIG = Object.freeze({
+  W: 480,
+  H: 800,
+  HUD_H: 76,
+  FOOT_H: 30,
+
+  physics: {
+    dt: 1 / 120,
+    gravity: 1000,
+    maxSpeed: 1400,
+    drag: 0.9996,
+    ballR: 9,
+    wallE: 0.42,
+    tangentKeep: 0.992,
+    stuckSpeed: 18,
+    stuckTime: 2.0,
+  },
+
+  flipper: {
+    len: 58,
+    rBase: 9,
+    rTip: 6,
+    upSpeed: 24,     // rad/s while rising: fast snap is what makes shots land
+    downSpeed: 13,
+    e: 0.32,
+    grip: 0.55,
+    left: { x: 172, y: 702, rest: 0.62, up: -0.44 },
+    right: { x: 308, y: 702, rest: Math.PI - 0.62, up: Math.PI + 0.44 },
+  },
+
+  // Outer shell. The arch spans the playfield and plunger lane.
+  arch: { cx: 265, cy: 205, rx: 205, ry: 172, steps: 36 },
+  walls: [
+    [[60, 205], [60, 585], [90, 622], [90, 800]],               // left wall, run-off deflector, left run-off outer
+    [[425, 252], [425, 585], [390, 622], [390, 800]],           // right wall, deflector, right run-off outer
+    [[119, 648], [119, 672], [169, 692]],                       // left inside-line divider + guide to flipper
+    [[361, 648], [361, 672], [311, 692]],                       // right divider + guide
+    [[100, 392], [100, 244], [106, 214], [118, 192]],           // Drift Gate Orbit inner wall
+    [[425, 585], [425, 780], [470, 780], [470, 205]],           // plunger lane
+    [[401, 518], [425, 497]],                                   // funnel: right of the ramp mouth feeds into it
+  ],
+  laneGate: { a: [470, 224], b: [426, 250] },                   // one-way: launched balls pass upward only
+  plunger: { x: 447.5, y: 770, chargeTime: 1.2, minV: 720, maxV: 1390 },
+
+  slings: [
+    { pts: [[146, 590], [146, 640], [172, 654]], kick: [0, 2], side: 'L' },
+    { pts: [[334, 590], [334, 640], [308, 654]], kick: [0, 2], side: 'R' },
+  ],
+  slingKick: 330,
+
+  bumpers: [
+    { x: 165, y: 305, r: 26 },
+    { x: 245, y: 235, r: 26 },     // jackpot bumper during multiball
+    { x: 315, y: 290, r: 26 },
+  ],
+  bumperKick: 380,
+  bumperE: 0.6,
+
+  // Clipping Points: four drop targets on an arc whose concave side faces the flippers.
+  dropTargets: [
+    { x: 124, y: 430, ang: 0.75 },
+    { x: 142, y: 447, ang: 0.42 },
+    { x: 164, y: 457, ang: 0.18 },
+    { x: 188, y: 460, ang: -0.02 },
+  ],
+  dropHalf: 11,
+
+  // Apex Targets: standups facing the left flipper.
+  standups: [
+    { x: 330, y: 380, ang: -0.55 },
+    { x: 365, y: 420, ang: -0.75 },
+    { x: 398, y: 472, ang: -1.05 },
+  ],
+  standupHalf: 12,
+
+  // Racing Line rollovers (sensors) and the posts that separate them.
+  lanes: [150, 190, 230, 270],
+  laneY: 152,
+  lanePosts: [130, 170, 210, 250, 290],
+  lanePostTop: 140,
+  lanePostBot: 166,
+
+  saucer: { x: 300, y: 118, r: 18, hold: 1.0 },
+  chuteExit: [360, 150],
+
+  // Power Slide Ramp centreline, from the exit at top-centre down through the entrance
+  // (378,514; moved from 392,548 onto the left flipper's natural -54 degree shot line) and on as the return wire that drops into the right Inside Line.
+  ramp: {
+    path: [[288, 164], [322, 157], [355, 162], [382, 179], [399, 208], [404, 250], [402, 330], [405, 415], [397, 468], [378, 514], [364, 560], [352, 596], [346, 624]],
+    half: 15,
+    mouthY: 514,
+    mouthX: [360, 396],
+    feedPoint: [362, 166],
+  },
+
+  orbitSensor: { x0: 60, x1: 100, y: 262 },
+
+  scoring: {
+    bumper: 100, sling: 30, drop: 250, standup: 150, orbit: 500, ramp: 750,
+    rampLit: 2000, saucer: 1000, skill: 2000, rollover: 200, lanesComplete: 3000,
+    jackpot: 5000, extraBallAt: 50000, multCap: 5, comboWindow: 1.5,
+  },
+
+  ballSave: { launch: 6, multiball: 8 },
+  balls: 3,
+  tilt: { decay: 0.4, limit: 3, lock: 3 },
+
+  colors: {
+    page: '#0b1119',
+    bezel: '#141d29',
+    fieldTop: '#1e2a3a',
+    fieldBot: '#151e2b',
+    wall: '#4f6680',
+    wallSoft: '#33445a',
+    teal: '#5ec4b8',
+    tealDim: '#2f6a66',
+    amber: '#f0b35b',
+    amberDim: '#7a5a33',
+    text: '#c9d6e2',
+    textDim: '#7d91a6',
+    ball: '#e8edf2',
+  },
+});
