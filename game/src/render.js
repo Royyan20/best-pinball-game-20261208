@@ -42,7 +42,7 @@ const Render = (() => {
     field.width = Math.round(C.W * scale * dpr); field.height = Math.round(C.H * scale * dpr);
     fctx = field.getContext('2d');
     staticLayer = null; backLayer = null;
-    rampCache.clear();
+    rampCache.clear(); chromeCache.clear();
   }
 
   // ---- perspective ----
@@ -410,7 +410,7 @@ const Render = (() => {
 
     // flow arrows: orbit (up the left channel), lanes (down into the chicane), plunger lane (up)
     c.save(); c.shadowColor = K.magenta; c.shadowBlur = 8 * scale * dpr;
-    for (let i = 0; i < 4; i++) chevron(c, 80, 372 - i * 26, -Math.PI / 2, 6, K.magentaBright, 0.45 + i * 0.15, 2.6);
+    for (let i = 0; i < 2; i++) chevron(c, 80, 372 - i * 26, -Math.PI / 2, 6, K.magentaBright, 0.55 + i * 0.25, 2.6);
     chevron(c, 92, 205, -Math.PI * 0.72, 5, K.magentaBright, 0.85, 2.4);
     c.shadowColor = K.teal;
     for (const x of C.lanes) chevron(c, x, 178, Math.PI / 2, 4.2, K.tealBright, 0.8, 2.2);
@@ -457,15 +457,15 @@ const Render = (() => {
     c.save(); roundRect(c, 14, top, C.W - 28, bot - top, 14); c.clip();
     c.globalAlpha = 0.7; c.translate(0, top - 60); circuit(c);
     c.restore();
-    const midY = (top + bot) / 2;
-    neonWord(c, 'NEON', CX - 16, midY - 20, 44, K.teal, K.tealBright);
-    neonWord(c, 'DRIFT', CX + 26, midY + 24, 44, K.magenta, K.magentaBright);
-    // lightning slashes either side of the sign
+    // compact sign row; the status strip (missions, locks, jackpot, drift meter) is drawn live
+    neonWord(c, 'NEON', CX - 62, top + 20, 28, K.teal, K.tealBright);
+    neonWord(c, 'DRIFT', CX + 62, top + 20, 28, K.magenta, K.magentaBright);
     c.save();
-    c.shadowColor = K.amber; c.shadowBlur = 12 * scale * dpr;
-    c.strokeStyle = K.amberBright; c.lineWidth = 2.2; c.lineJoin = 'round'; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(40, midY + 6); c.lineTo(98, midY + 1); c.lineTo(90, midY + 6); c.lineTo(130, midY + 1); c.stroke();
-    c.beginPath(); c.moveTo(440, midY - 4); c.lineTo(382, midY + 1); c.lineTo(390, midY - 4); c.lineTo(350, midY + 1); c.stroke();
+    c.shadowColor = K.amber; c.shadowBlur = 10 * scale * dpr;
+    c.strokeStyle = K.amberBright; c.lineWidth = 2; c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(CX - 8, top + 10); c.lineTo(CX + 4, top + 19); c.lineTo(CX - 4, top + 21); c.lineTo(CX + 8, top + 31); c.stroke();
+    c.beginPath(); c.moveTo(32, top + 21); c.lineTo(84, top + 18); c.lineTo(78, top + 22); c.lineTo(112, top + 19); c.stroke();
+    c.beginPath(); c.moveTo(448, top + 19); c.lineTo(396, top + 22); c.lineTo(402, top + 18); c.lineTo(368, top + 21); c.stroke();
     c.restore();
     // inner side walls: faces of the cabinet sides seen past the receding table edges
     const lw = c.createLinearGradient(0, 0, tl[0], 0);
@@ -487,6 +487,106 @@ const Render = (() => {
     return cv;
   }
 
+  // HUD and status-strip frames (blurred neon plates) are cached per lighting state; only the
+  // text, pips, lamps and meter fill are drawn each frame.
+  const chromeCache = new Map();
+  function drawChrome(c, st) {
+    const od = st.overdriveT > 0, mb = st.multiball, m = st.mult > 1;
+    const key = (od ? 'o' : '-') + (mb ? 'm' : '-') + (m ? 'x' : '-') + canvas.width;
+    let cv = chromeCache.get(key);
+    if (!cv) {
+      cv = document.createElement('canvas');
+      cv.width = canvas.width; cv.height = Math.ceil(T_TOP * scale * dpr);
+      const x = cv.getContext('2d');
+      x.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+      const g = x.createLinearGradient(0, 0, 0, C.HUD_H);
+      g.addColorStop(0, '#120a28'); g.addColorStop(1, K.page);
+      x.fillStyle = g; x.fillRect(0, 0, C.W, C.HUD_H);
+      plate(x, 12, 8, 166, 62, 10, alpha(K.teal, 0.85));
+      plate(x, 314, 8, 154, 62, 10, alpha(K.magenta, 0.85));
+      x.save();
+      roundRect(x, 200, 22, 80, 30, 15); x.fillStyle = 'rgba(10,6,24,0.9)'; x.fill();
+      x.shadowColor = K.amber; x.shadowBlur = (m ? 12 : 4) * scale * dpr;
+      x.strokeStyle = m ? K.amber : alpha(K.amber, 0.45); x.lineWidth = 1.6; x.stroke();
+      x.restore();
+      const y0 = C.HUD_H + 46, h = 50, my = T_TOP - 18;
+      plate(x, 20, y0, 214, h, 9, alpha(od ? '#ffffff' : K.amber, 0.85));
+      plate(x, 242, y0, 104, h, 9, alpha(K.magenta, 0.85));
+      plate(x, 354, y0, 106, h, 9, alpha(mb ? '#ffffff' : K.teal, 0.85));
+      roundRect(x, 86, my - 2, 366, 10, 5); x.fillStyle = 'rgba(8,4,20,0.9)'; x.fill();
+      x.strokeStyle = alpha(K.purple, 0.8); x.lineWidth = 1; x.stroke();
+      chromeCache.set(key, cv);
+    }
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    // the HUD band is opaque; the backbox part is drawn over the static back layer
+    c.drawImage(cv, 0, 0);
+    c.restore();
+  }
+
+  // Backbox status strip. Systems are colour-coded: missions amber, locks magenta, jackpot
+  // cyan, multiball white; the Drift Meter runs cyan to magenta.
+  function drawStatus(c, st, t) {
+    const y0 = C.HUD_H + 46, h = 50;
+    // missions
+    const M = C.missions, od = st.overdriveT > 0;
+    if (od) {
+      label(c, 'NEON OVERDRIVE', 127, y0 + 16, { size: 12, weight: 800, color: '#ffffff', spacing: 2, glow: K.magenta });
+      label(c, Math.ceil(st.overdriveT) + 's  ·  2x  ·  ALL SHOTS LIT', 127, y0 + 35, { size: 8.5, color: K.amberBright, spacing: 1 });
+    } else {
+      const m = M[Math.min(st.mission, M.length - 1)];
+      label(c, 'MISSION ' + Math.min(st.mission + 1, M.length) + '/' + M.length, 30, y0 + 11, { align: 'left', size: 7, color: K.amber, spacing: 1.5 });
+      label(c, '+' + Math.round(m.reward * st.level / 1000) + 'K', 224, y0 + 11, { align: 'right', size: 8, color: K.amberBright, spacing: 0.5 });
+      label(c, m.name, 30, y0 + 27, { align: 'left', size: 13, weight: 800, color: K.amberBright, spacing: 1.2 });
+      // progress pips for the current mission, ladder ticks for the five missions
+      for (let i = 0; i < m.goal; i++) {
+        const on = i < st.missionProg, x = 30 + i * 15;
+        c.save(); if (on) glow(c, K.amber, 0.8);
+        roundRect(c, x, y0 + 37, 11, 6, 3); c.fillStyle = on ? K.amber : 'rgba(255,177,59,0.16)'; c.fill();
+        c.restore();
+      }
+      for (let i = 0; i < M.length; i++) {
+        const x = 168 + i * 12, done = i < st.mission;
+        c.beginPath(); c.arc(x, y0 + 40, 3.6, 0, TAU);
+        c.fillStyle = done ? K.amberBright : i === st.mission ? alpha(K.amber, 0.55) : 'rgba(255,255,255,0.08)'; c.fill();
+        c.strokeStyle = alpha(K.amber, 0.7); c.lineWidth = 1; c.stroke();
+      }
+    }
+    // locks (magenta)
+    const lockReady = st.world.saucer.lit && !st.multiball;
+    label(c, st.multiball ? 'LOCKED 2/2' : lockReady ? 'MB READY' : 'LOCK ' + st.locks + '/' + C.lock.needed, 294, y0 + 13, { size: 9.5, weight: 800, color: K.magentaBright, spacing: 1 });
+    for (let i = 0; i < C.lock.needed; i++) {
+      const held = i < st.locks || lockReady || st.multiball, lit = !held && st.lockLit && Math.sin(t * 8) > -0.2;
+      const x = 278 + i * 32, y = y0 + 33;
+      c.save(); if (held || lit) glow(c, K.magenta, 1);
+      c.beginPath(); c.arc(x, y, 8, 0, TAU);
+      c.fillStyle = held ? K.magenta : lit ? alpha(K.magenta, 0.45) : 'rgba(255,47,210,0.08)'; c.fill();
+      c.restore();
+      c.strokeStyle = alpha(K.magentaBright, 0.85); c.lineWidth = 1.3; c.beginPath(); c.arc(x, y, 8, 0, TAU); c.stroke();
+      if (held) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x - 2, y - 2, 2.6, 0, TAU); c.fill(); }   // held-ball glint
+    }
+    // jackpot (cyan) + multiball (white)
+    label(c, 'JACKPOT', 407, y0 + 11, { size: 7, color: K.tealBright, spacing: 2 });
+    const jv = Math.round(st.jackpotValue * Math.max(1, st.mult) / 1000);
+    label(c, jv + 'K', 407, y0 + 27, { size: 15, weight: 800, color: st.jackpotLit && st.multiball ? '#ffffff' : K.tealBright, spacing: 0.5, glow: st.jackpotLit && st.multiball ? K.teal : null });
+    const mbText = st.multiball ? (st.jackpotLit ? 'JACKPOT READY' : 'MULTIBALL') : 'MULTIBALL';
+    c.globalAlpha = st.multiball ? (st.jackpotLit ? 0.65 + 0.35 * Math.sin(t * 8) : 1) : 0.35;
+    label(c, mbText, 407, y0 + 42, { size: 7.5, weight: 800, color: '#ffffff', spacing: 1.2 });
+    c.globalAlpha = 1;
+    // drift meter
+    const my = T_TOP - 18, mx0 = 86, mx1 = 452, full = st.driftT > 0;
+    label(c, 'DRIFT', 30, my + 3, { align: 'left', size: 8, weight: 800, color: full ? '#ffffff' : K.tealBright, spacing: 2 });
+    const fw = (mx1 - mx0 - 4) * Math.max(0, Math.min(1, st.drift));
+    if (fw > 1) {
+      const g = c.createLinearGradient(mx0, 0, mx1, 0);
+      g.addColorStop(0, K.teal); g.addColorStop(1, K.magenta);
+      c.save(); glow(c, full ? K.magenta : K.teal, full ? 1.2 : 0.6);
+      roundRect(c, mx0 + 2, my, fw, 6, 3); c.fillStyle = g; c.fill();
+      c.restore();
+    }
+    for (let i = 1; i < 10; i++) { const x = mx0 + ((mx1 - mx0) * i) / 10; c.fillStyle = 'rgba(6,3,14,0.6)'; c.fillRect(x, my - 1, 1, 8); }
+    if (full) label(c, 'DRIFT MAX  2x', (mx0 + mx1) / 2, my + 3, { size: 8, weight: 800, color: '#ffffff', spacing: 2 });
+  }
+
   // chrome lockdown rails along the receding table edges, drawn over the warped table
   function drawSideRails(c) {
     const tl = project(1, 0), bl = project(1, C.H), tr = project(C.W - 1, 0), br = project(C.W - 1, C.H);
@@ -500,6 +600,28 @@ const Render = (() => {
     c.strokeStyle = '#4b5f75'; c.lineWidth = 2.6; c.stroke();
     c.restore();
   }
+
+  // Region sprite cache for parts whose look only changes with their state (targets, bumpers,
+  // flippers): redrawn when the state key changes, otherwise a single blit.
+  const regionCache = new Map();
+  function cachedRegion(c, name, key, x0, y0, x1, y1, paint) {
+    const S = scale * dpr;
+    let r = regionCache.get(name);
+    if (!r || r.S !== S) {
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil((x1 - x0) * S); cv.height = Math.ceil((y1 - y0) * S);
+      r = { cv, ctx: cv.getContext('2d'), key: null, S };
+      regionCache.set(name, r);
+    }
+    if (r.key !== key) {
+      r.ctx.setTransform(1, 0, 0, 1, 0, 0); r.ctx.clearRect(0, 0, r.cv.width, r.cv.height);
+      r.ctx.setTransform(S, 0, 0, S, -x0 * S, -y0 * S);
+      paint(r.ctx);
+      r.key = key;
+    }
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(r.cv, Math.round(x0 * S), Math.round(y0 * S)); c.restore();
+  }
+  const q = (v) => Math.round(v * 10);
 
   // ---- dynamic pieces ----
   function glow(c, color, strength) { c.shadowColor = color; c.shadowBlur = 12 * strength; c.shadowOffsetX = 0; c.shadowOffsetY = 0; }
@@ -519,7 +641,7 @@ const Render = (() => {
 
   function drawBumpers(c, st, t) {
     for (const b of st.world.bumpers) {
-      const jack = st.multiball && st.jackpotLit && b.idx === 1;
+      const jack = false;   // the jackpot lives at the Drift Gate saucer now
       const f = b.flash;
       const acc = jack ? K.amber : f > 0 ? K.magenta : K.teal, accB = jack ? K.amberBright : f > 0 ? K.magentaBright : K.tealBright;
       const pulse = jack ? 0.6 + 0.4 * Math.sin(t * 6) : f;
@@ -678,13 +800,16 @@ const Render = (() => {
     const hole = c.createRadialGradient(s.x + 3, s.y + 4, 1, s.x, s.y, s.r);
     hole.addColorStop(0, '#030208'); hole.addColorStop(0.8, '#0c0820'); hole.addColorStop(1, '#251a48');
     c.fillStyle = hole; c.beginPath(); c.arc(s.x, s.y, s.r, 0, TAU); c.fill();
+    const jack = st.multiball && st.jackpotLit;
+    const col = jack ? K.teal : lit ? '#ffffff' : on ? K.amber : K.magenta;
+    const pulse = 0.9 + 0.3 * Math.sin(t * 6);
     c.save();
-    glow(c, on ? K.amber : K.magenta, on ? (lit ? 0.9 + 0.3 * Math.sin(t * 5) : 0.6 + s.flash) : 0.7);
-    c.strokeStyle = on ? K.amber : K.magenta; c.lineWidth = 2.6;
+    glow(c, col, jack || lit ? pulse * 1.3 : on ? 0.6 + s.flash : 0.7);
+    c.strokeStyle = col; c.lineWidth = jack || lit ? 3.4 : 2.6;
     c.beginPath(); c.arc(s.x, s.y, s.r - 1, 0, TAU); c.stroke();
+    if (jack || lit) { c.globalAlpha = 0.5 + 0.4 * Math.sin(t * 6); c.lineWidth = 1.6; c.beginPath(); c.arc(s.x, s.y, s.r + 7, 0, TAU); c.stroke(); }
     c.restore();
-    label(c, 'DRIFT GATE', s.x + 4, s.y - 31, { size: 9, color: lit ? K.amberBright : K.magentaBright });
-    if (lit) label(c, 'LOCK', s.x, s.y + 1, { size: 8, color: K.amberBright, spacing: 1 });
+    label(c, jack ? 'JACKPOT' : lit ? 'MULTIBALL' : 'DRIFT GATE', s.x + 4, s.y - 31, { size: jack || lit ? 10 : 9, weight: 800, color: jack ? K.tealBright : lit ? '#ffffff' : K.magentaBright });
   }
 
   // Elevated glass ramp: it rises from the mouth, peaks round the far turn and comes back down
@@ -767,6 +892,24 @@ const Render = (() => {
   }
 
   // Orbit channel lights up while a ball is travelling it.
+  // two lock lamps in the orbit lane (magenta): blink when lit, solid once a ball is locked
+  function drawLockLamps(c, st, t) {
+    const ready = (st.world.saucer.lit && !st.multiball) || st.multiball;
+    for (let i = 0; i < C.lock.needed; i++) {
+      const y = 316 - i * 30, held = i < st.locks || ready, lit = !held && st.lockLit && Math.sin(t * 8) > -0.2;
+      c.save();
+      c.fillStyle = 'rgba(0,0,0,0.6)'; c.beginPath(); c.arc(80, y, 9.5, 0, TAU); c.fill();
+      if (held || lit) glow(c, K.magenta, 1.1);
+      const g = c.createRadialGradient(78, y - 2, 0.5, 80, y, 8);
+      if (held || lit) { g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, K.magentaBright); g.addColorStop(1, K.magenta); }
+      else { g.addColorStop(0, '#4a1846'); g.addColorStop(1, '#14081c'); }
+      c.fillStyle = g; c.beginPath(); c.arc(80, y, 8, 0, TAU); c.fill();
+      c.restore();
+      c.strokeStyle = alpha(K.magentaBright, 0.8); c.lineWidth = 1.2; c.beginPath(); c.arc(80, y, 8, 0, TAU); c.stroke();
+    }
+    label(c, 'LOCK', 80, 270, { size: 7.5, weight: 800, color: K.magentaBright, spacing: 1.5 });
+  }
+
   function drawOrbitLight(c, st) {
     const inOrbit = st.balls.some((b) => !b.held && b.layer === 0 && b.x < 100 && b.y < 400 && b.y > 120);
     if (!inOrbit) return;
@@ -825,7 +968,9 @@ const Render = (() => {
     }
     c.save(); at(d);
     shape();
-    c.save(); c.shadowColor = tone[1]; c.shadowBlur = 16 * scale * dpr;
+    // flipper snap: the glow flares while the flipper is swinging
+    const snap = Math.min(1, Math.abs(f.omega || 0) / 18);
+    c.save(); c.shadowColor = snap > 0.2 ? '#ffffff' : tone[1]; c.shadowBlur = (16 + 14 * snap) * scale * dpr;
     const g = c.createLinearGradient(0, -rb, 0, rb);
     g.addColorStop(0, tone[0]); g.addColorStop(0.45, tone[1]); g.addColorStop(1, tone[2]);
     c.fillStyle = g; c.fill();
@@ -848,7 +993,7 @@ const Render = (() => {
     }
     const last = h[h.length - 1];
     if (!last || last[0] !== b.x || last[1] !== b.y) h.push([b.x, b.y]);
-    if (h.length > 18) h.shift();
+    if (h.length > 12) h.shift();
     return h;
   }
 
@@ -863,10 +1008,10 @@ const Render = (() => {
     for (let i = 1; i < n; i++) {
       const k = i / (n - 1);
       const col = k < 0.5 ? mix(K.magenta, K.purple, k * 2) : mix(K.purple, K.teal, (k - 0.5) * 2);
-      c.strokeStyle = col.replace('rgb(', 'rgba(').replace(')', ',' + (a * 0.45 * k).toFixed(3) + ')');
+      c.strokeStyle = col.replace('rgb(', 'rgba(').replace(')', ',' + (a * 0.3 * k).toFixed(3) + ')');
       c.lineWidth = C.physics.ballR * 2.2 * k;
       c.beginPath(); c.moveTo(pts[i - 1][0], pts[i - 1][1]); c.lineTo(pts[i][0], pts[i][1]); c.stroke();
-      c.strokeStyle = 'rgba(255,255,255,' + (a * 0.55 * k * k).toFixed(3) + ')';
+      c.strokeStyle = 'rgba(255,255,255,' + (a * 0.3 * k * k).toFixed(3) + ')';
       c.lineWidth = C.physics.ballR * 0.7 * k;
       c.stroke();
     }
@@ -931,7 +1076,8 @@ const Render = (() => {
     if (!b.held) {
       const pts = recordHistory(b).map((p) => [p[0], p[1] - (b.layer === 1 ? ballLift(p[0], p[1], 1) : lift)]);
       drawTrail(c, pts, speed);
-      drawLightning(c, pts, speed, t, idx);
+      // at DRIFT MAX every moving ball crackles, however slow
+      drawLightning(c, pts, Game.state.driftT > 0 ? Math.max(speed, 1000) : speed, t, idx);
     }
     const R = C.physics.ballR;
     const floorLift = b.layer === 1 ? lift - R * HK : 0;
@@ -1005,29 +1151,20 @@ const Render = (() => {
     if (!b) return;
     const k = Math.min(1, (b.max - b.t) * 6, b.t * 4);
     c.globalAlpha = k;
-    plate(c, 108, 418, 264, b.sub ? 66 : 48, 12, alpha(K.amber, 0.8));
-    label(c, b.text, 240, b.sub ? 443 : 442, { size: 20, color: K.amberBright, weight: 800, spacing: 3, glow: K.amber });
-    if (b.sub) label(c, b.sub.toUpperCase(), 240, 468, { size: 9, color: K.tealBright });
+    const tone = { mission: [K.amber, K.amberBright], lock: [K.magenta, K.magentaBright], jackpot: [K.teal, K.tealBright], multiball: ['#ffffff', '#ffffff'] }[b.tone] || [K.amber, K.amberBright];
+    plate(c, 92, 418, 296, b.sub ? 66 : 48, 12, alpha(tone[0], 0.9));
+    label(c, b.text, 240, b.sub ? 443 : 442, { size: 20, color: tone[1], weight: 800, spacing: 3, glow: tone[0] });
+    if (b.sub) label(c, b.sub.toUpperCase(), 240, 468, { size: 8.5, color: K.text, spacing: 1 });
     c.globalAlpha = 1;
   }
 
   function fmt(n) { return Math.floor(n).toLocaleString('en-US'); }
 
   function drawHud(c, st) {
-    const g = c.createLinearGradient(0, 0, 0, C.HUD_H);
-    g.addColorStop(0, '#120a28'); g.addColorStop(1, K.page);
-    c.fillStyle = g; c.fillRect(0, 0, C.W, C.HUD_H);
-    plate(c, 12, 8, 166, 62, 10, alpha(K.teal, 0.85));
-    plate(c, 314, 8, 154, 62, 10, alpha(K.magenta, 0.85));
+
     label(c, 'SCORE', 24, 21, { align: 'left', size: 8.5, color: K.tealBright, spacing: 2 });
     label(c, fmt(st.score), 24, 44, { align: 'left', size: 24, weight: 800, color: '#ffffff', spacing: 0.5, glow: alpha(K.teal, 0.8) });
     // centre: multiplier badge, like a lit insert on the backglass
-    c.save();
-    roundRect(c, 200, 22, 80, 30, 15);
-    c.fillStyle = 'rgba(10,6,24,0.9)'; c.fill();
-    c.shadowColor = K.amber; c.shadowBlur = (st.mult > 1 ? 12 : 4) * scale * dpr;
-    c.strokeStyle = st.mult > 1 ? K.amber : alpha(K.amber, 0.45); c.lineWidth = 1.6; c.stroke();
-    c.restore();
     label(c, '×' + st.mult, 240, 37.5, { size: 15, weight: 800, color: st.mult > 1 ? K.amberBright : alpha(K.amberBright, 0.5), spacing: 1 });
     label(c, 'MULTIPLIER', 240, 63, { size: 6.5, color: K.textDim, spacing: 2.5 });
     label(c, 'HI-SCORE', 456, 21, { align: 'right', size: 8.5, color: K.magentaBright, spacing: 2 });
@@ -1055,37 +1192,80 @@ const Render = (() => {
   }
 
   function panel(c, h, y0, dim) {
-    c.fillStyle = 'rgba(6,3,14,' + (dim == null ? 0.55 : dim) + ')'; c.fillRect(4, 4, C.W - 8, C.H - 4);
+    // dim the table only; the backbox status and HUD stay readable above it
+    c.fillStyle = 'rgba(6,3,14,' + (dim == null ? 0.55 : dim) + ')'; c.fillRect(4, T_TOP - C.HUD_H, C.W - 8, T_BOT - T_TOP);
     plate(c, 70, y0 || 230, 340, h, 16, alpha(K.magenta, 0.8));
   }
 
+  function drawBoard(c, st, x0, y0, w, hiRank) {
+    label(c, 'TOP 5 DRIFTERS', x0 + w / 2, y0, { size: 9, weight: 800, color: K.tealBright, spacing: 2.5 });
+    st.board.slice(0, 5).forEach((e, i) => {
+      const y = y0 + 18 + i * 16, me = i === hiRank;
+      if (me) { roundRect(c, x0 + 4, y - 7.5, w - 8, 15, 7); c.fillStyle = alpha(K.amber, 0.22); c.fill(); }
+      const col = me ? K.amberBright : i === 0 ? '#ffffff' : K.text;
+      label(c, String(i + 1), x0 + 18, y, { size: 9, weight: 800, color: K.magentaBright, spacing: 0 });
+      label(c, e.n, x0 + 40, y, { align: 'left', size: 10, weight: 800, color: col, spacing: 2 });
+      label(c, fmt(e.s), x0 + w - 14, y, { align: 'right', size: 10, weight: 800, color: col, spacing: 0.5 });
+    });
+  }
+
   function drawAttract(c, st, t) {
-    panel(c, 236, 316, 0.18);
-    neonWord(c, 'NEON', 196, 350, 30, K.teal, K.tealBright);
-    neonWord(c, 'DRIFT', 286, 378, 30, K.magenta, K.magentaBright);
-    label(c, 'HIGH SCORE  ' + fmt(st.high), 240, 408, { size: 12, color: K.amberBright, spacing: 2 });
+    panel(c, 392, 236, 0.3);
+    neonWord(c, 'NEON', 186, 270, 32, K.teal, K.tealBright);
+    neonWord(c, 'DRIFT', 294, 302, 32, K.magenta, K.magentaBright);
+    label(c, 'HIGH SCORE  ' + fmt(st.high), 240, 334, { size: 11, color: K.amberBright, spacing: 2 });
     const rules = [
-      'Clipping Points → multiplier  ·  Apex Targets → lock lit',
-      'Drift Gate lock → multiball + jackpot',
-      'Power Slide Ramp, Drift Orbit, Racing Line lanes',
+      ['5 MISSIONS', ' → NEON OVERDRIVE (2x, 3-ball)', K.amberBright],
+      ['ORBIT LOCK 1/2', ' → Drift Gate MULTIBALL', K.magentaBright],
+      ['JACKPOT', ' at the Drift Gate, grows with combos', K.tealBright],
+      ['DRIFT METER', ' full → 2x scoring + lightning', '#ffffff'],
     ];
-    rules.forEach((r, i) => label(c, r, 240, 436 + i * 17, { size: 9, color: K.text, spacing: 0.3, weight: 600 }));
+    rules.forEach(([a, b, col], i) => {
+      const y = 356 + i * 15;
+      c.font = font(8.5, 800);
+      const wa = c.measureText(a).width; c.font = font(8.5, 600); const wb = c.measureText(b).width;
+      const x = 240 - (wa + wb) / 2;
+      label(c, a, x, y, { align: 'left', size: 8.5, color: col, spacing: 0 });
+      label(c, b, x + wa, y, { align: 'left', size: 8.5, weight: 600, color: K.text, spacing: 0 });
+    });
+    drawBoard(c, st, 120, 432, 240, -1);
     c.globalAlpha = 0.65 + 0.35 * Math.sin(t * 3);
-    label(c, 'PRESS ENTER  OR  CLICK TO START', 240, 508, { size: 11, color: K.amberBright, spacing: 3, glow: K.amber });
+    label(c, 'PRESS ENTER  OR  CLICK TO START', 240, 548, { size: 11, color: K.amberBright, spacing: 3, glow: K.amber });
     c.globalAlpha = 1;
-    label(c, 'Z / X  flippers  ·  hold SPACE to launch', 240, 532, { size: 8.5, color: K.textDim, spacing: 1 });
+    label(c, 'Z / X flippers  ·  hold SPACE launch  ·  N nudge  ·  P pause  ·  R restart', 240, 572, { size: 8, color: K.textDim, spacing: 0.5 });
   }
 
   function drawOver(c, st, t) {
-    panel(c, 200);
-    label(c, 'GAME OVER', 240, 272, { size: 24, color: K.text, spacing: 6, weight: 800 });
-    label(c, fmt(st.score), 240, 316, { size: 34, color: K.tealBright, spacing: 1, weight: 800, glow: K.teal });
+    panel(c, 330, 200);
+    label(c, 'GAME OVER', 240, 226, { size: 22, color: K.text, spacing: 6, weight: 800 });
+    label(c, fmt(st.score), 240, 262, { size: 32, color: K.tealBright, spacing: 1, weight: 800, glow: K.teal });
     if (st.newHigh) {
       c.globalAlpha = 0.65 + 0.35 * Math.sin(t * 5);
-      label(c, 'NEW HIGH SCORE', 240, 356, { size: 15, color: K.amberBright, spacing: 4, glow: K.amber });
+      label(c, 'NEW HIGH SCORE', 240, 294, { size: 13, color: K.amberBright, spacing: 4, glow: K.amber });
       c.globalAlpha = 1;
-    } else label(c, 'HIGH SCORE  ' + fmt(st.high), 240, 356, { size: 12, color: K.amberBright, spacing: 2 });
-    label(c, 'PRESS ENTER TO DRIFT AGAIN', 240, 400, { size: 10.5, color: K.textDim, spacing: 2 });
+    } else label(c, 'HIGH SCORE  ' + fmt(st.high), 240, 294, { size: 11, color: K.amberBright, spacing: 2 });
+    // summary: missions, jackpots, best combo
+    const stats = [['MISSIONS', st.missionsDone + (st.level > 1 ? '' : '/5'), K.amberBright], ['JACKPOTS', String(st.jackpots), K.tealBright], ['BEST COMBO', String(st.bestCombo), K.magentaBright]];
+    stats.forEach(([k, v, col], i) => {
+      const x = 130 + i * 110;
+      label(c, v, x, 324, { size: 18, weight: 800, color: col, spacing: 0.5 });
+      label(c, k, x, 343, { size: 7.5, color: K.textDim, spacing: 1.5 });
+    });
+    if (st.entry) {
+      label(c, 'ENTER YOUR INITIALS', 240, 370, { size: 10, weight: 800, color: K.amberBright, spacing: 2 });
+      st.entry.chars.forEach((ci, i) => {
+        const x = 204 + i * 36, cur = i === st.entry.pos;
+        roundRect(c, x - 14, 382, 28, 32, 6); c.fillStyle = 'rgba(10,6,24,0.95)'; c.fill();
+        c.save(); if (cur) glow(c, K.amber, 1);
+        c.strokeStyle = cur ? K.amber : alpha(K.purple, 0.8); c.lineWidth = 1.6; roundRect(c, x - 14, 382, 28, 32, 6); c.stroke();
+        c.restore();
+        label(c, Game.ABC[ci], x, 398, { size: 18, weight: 800, color: cur ? '#ffffff' : K.text, spacing: 0 });
+      });
+      label(c, '◀ ▶ flippers pick  ·  SPACE confirms', 240, 428, { size: 8, color: K.textDim, spacing: 0.5 });
+    } else {
+      drawBoard(c, st, 120, 372, 240, st.rank);
+      label(c, 'ENTER  play again  ·  R restart', 240, 508, { size: 9.5, color: K.textDim, spacing: 1.5 });
+    }
   }
 
   function drawEndBonus(c, st) {
@@ -1106,16 +1286,23 @@ const Render = (() => {
     f.save();
     drawInserts(f, st, t);
     drawOrbitLight(f, st);
+    drawLockLamps(f, st, t);
     drawSlings(f, st);
-    drawTargets(f, st, t);
+    const W = st.world;
+    const skillBlink = st.skillActive && st.mode === 'play' ? st.skillLane + ':' + Math.floor(t * 20) : '-';
+    const tKey = W.drops.map((d) => (d.down ? 'd' : 'u') + q(d.flash)).join('') + W.standups.map((u) => (u.lit ? 'l' : 'o') + q(u.flash)).join('') +
+      W.lanes.map((l) => (l.lit ? 'l' : 'o') + q(l.flash)).join('') + skillBlink;
+    cachedRegion(f, 'targets', tKey, 60, 120, 440, 520, (x) => drawTargets(x, st, t));
     drawSaucer(f, st, t);
-    drawFlipper(f, st.world.flippers[0], 'left');
-    drawFlipper(f, st.world.flippers[1], 'right');
+    for (const [i, side] of [[0, 'left'], [1, 'right']]) {
+      const fl = W.flippers[i], k = Math.round(fl.angle * 400) + ':' + Math.round(Math.min(1, Math.abs(fl.omega || 0) / 18) * 5);
+      cachedRegion(f, 'flip' + i, k, fl.x - 80, fl.y - 80, fl.x + 80, fl.y + 40, (x) => drawFlipper(x, fl, side));
+    }
     drawPlunger(f, st);
     // balls behind a bumper are hidden by its body; the rest stand in front of it
     const behind = (b) => st.world.bumpers.some((u) => b.y < u.y && Math.abs(b.x - u.x) < u.r + C.physics.ballR);
     st.balls.forEach((b, i) => { if (b.layer === 0 && behind(b)) drawBall(f, b, t, i); });
-    drawBumpers(f, st, t);
+    cachedRegion(f, 'bumpers', W.bumpers.map((b) => q(b.flash)).join(','), 100, 160, 380, 380, (x) => drawBumpers(x, st, t));
     st.balls.forEach((b, i) => { if (b.layer === 0 && !behind(b)) drawBall(f, b, t, i); });
     drawRamp(f, st, t);
     st.balls.forEach((b, i) => { if (b.layer === 1) drawBall(f, b, t, i); });
@@ -1131,13 +1318,15 @@ const Render = (() => {
     warp(c, field, sx, sy);
     c.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
     drawSideRails(c);
+    drawChrome(c, st);
+    drawStatus(c, st, t);
     drawFloaters(c, st);
     c.save();
     c.translate(0, C.HUD_H);
     if (st.endBonus) drawEndBonus(c, st); else drawBanner(c, st);
     if (st.mode === 'attract') drawAttract(c, st, t);
     if (st.mode === 'over') drawOver(c, st, t);
-    if (st.paused) { panel(c, 80); label(c, 'PAUSED', 240, 270, { size: 22, color: K.text, spacing: 6 }); label(c, 'P TO RESUME', 240, 294, { size: 9 }); }
+    if (st.paused) { panel(c, 90); label(c, 'PAUSED', 240, 266, { size: 22, color: K.text, spacing: 6 }); label(c, 'P  resume   ·   R  restart', 240, 296, { size: 10, color: K.amberBright, spacing: 1 }); }
     c.restore();
     drawHud(c, st);
     drawFooter(c);

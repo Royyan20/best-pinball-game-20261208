@@ -8,13 +8,29 @@ const Input = (() => {
 
   function startOrRestart() {
     const st = Game.state;
-    if (st.mode === 'attract' || (st.mode === 'over' && st.overT > 1)) { Game.start(); return true; }
+    if (st.mode === 'attract' || (st.mode === 'over' && !st.entry && st.overT > 1)) { Game.start(); return true; }
     return false;
+  }
+
+  // Game-over initials: flippers step the letter, launch/Enter confirms, typing works too.
+  function entryKey(e, down) {
+    const st = Game.state;
+    if (!st.entry || st.mode !== 'over') return false;
+    e.preventDefault();
+    if (!down || e.repeat) return true;
+    const code = e.code;
+    if (LEFT.has(code)) Game.entryStep(-1);
+    else if (RIGHT.has(code)) Game.entryStep(1);
+    else if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'ArrowDown') Game.entryNext();
+    else if (code === 'Backspace') Game.entryBack();
+    else if (/^Key[A-Z]$/.test(code)) Game.entryType(code.slice(3));
+    return true;
   }
 
   function onKey(e, down) {
     const code = e.code;
     if (down) Sfx.unlock();
+    if (entryKey(e, down)) return;
     if (LEFT.has(code)) { Game.setFlipper('left', down); e.preventDefault(); return; }
     if (RIGHT.has(code)) { Game.setFlipper('right', down); e.preventDefault(); return; }
     if (code === 'Space' || code === 'ArrowDown') {
@@ -28,6 +44,7 @@ const Input = (() => {
     if (code === 'Enter' || code === 'NumpadEnter') { startOrRestart(); e.preventDefault(); }
     else if (code === 'KeyN' || code === 'ArrowUp') { Game.nudge(); e.preventDefault(); }
     else if (code === 'KeyP' || code === 'Escape') Game.togglePause();
+    else if (code === 'KeyR' && (Game.state.paused || Game.state.mode === 'over')) Game.restart();
     else if (code === 'KeyM') Sfx.toggleMute();
   }
 
@@ -44,6 +61,12 @@ const Input = (() => {
 
   function pointerDown(e) {
     Sfx.unlock();
+    const st = Game.state;
+    if (st.entry && st.mode === 'over') {
+      const r = canvas.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * CONFIG.W;
+      if (x > 400) Game.entryNext(); else Game.entryStep(x < CONFIG.W / 2 ? -1 : 1);
+      e.preventDefault(); return;
+    }
     if (startOrRestart()) { e.preventDefault(); return; }
     let z;
     // Left click / touch use the side of the table that was clicked; right click is always the

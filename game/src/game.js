@@ -1,9 +1,10 @@
 'use strict';
 // Rules and state machine: attract -> play -> (end-of-ball bonus) -> over. Owns score,
-// multiplier, combos, lane/target progress, multiball, ball save, tilt and the plunger.
+// multiplier, combos, lane/target progress, the mission ladder and NEON OVERDRIVE, orbit
+// locks -> multiball -> saucer jackpot, the Drift Meter, ball save, tilt and the plunger.
 // Sound, particles and shake go out through Game.fx so this file stays render-free.
 const Game = (() => {
-  const C = CONFIG, S = C.scoring, PL = C.plunger, RP = C.ramp;
+  const C = CONFIG, S = C.scoring, PL = C.plunger, RP = C.ramp, M = C.missions, DR = C.drift, JS = C.jackpotSys;
   const fx = { sound() {}, burst() {}, shake() {} };
   const stats = { served: 0, drains: 0, saves: 0, unstuck: 0, oob: 0, bumper: 0, sling: 0, drop: 0, standup: 0, orbit: 0, ramp: 0, saucer: 0, rollover: 0, skill: 0, multiball: 0, jackpot: 0, maxBallTime: 0 };
   let st = null;
@@ -25,11 +26,65 @@ const Game = (() => {
       input: { left: false, right: false },
       autoLaunch: [], dropResetT: 0,
       banner: null, floaters: [], endBonus: null, overT: 0, ballTime: 0,
+      mission: 0, missionProg: 0, missionsDone: 0, level: 1, overdriveT: 0,
+      lockLit: false, locks: 0, jackpotValue: JS.base, jackpots: 0, bestCombo: 0,
+      drift: 0, driftT: 0, entry: null, rank: -1, board: Storage.board().map((e) => ({ n: e.n, s: e.s })),
     };
     return st;
   }
 
-  function banner(text, sub, dur) { st.banner = { text, sub: sub || '', t: dur || 2.2, max: dur || 2.2 }; }
+  // `tone` colour-codes callouts by system: mission (amber), lock (magenta), jackpot (cyan),
+  // multiball (white).
+  function banner(text, sub, dur, tone) { st.banner = { text, sub: sub || '', t: dur || 2.2, max: dur || 2.2, tone: tone || 'mission' }; }
+
+  function boost() { return (st.overdriveT > 0 ? C.overdrive.boost : 1) * (st.driftT > 0 ? DR.boost : 1); }
+
+  // ---- mission ladder ----
+  function missionEvent(id, value) {
+    if (st.mode !== 'play' || st.tilted || st.overdriveT > 0) return;
+    const m = M[st.mission];
+    if (!m || m.id !== id) return;
+    st.missionProg = id === 'combo' ? Math.max(st.missionProg, value) : st.missionProg + (value || 1);
+    if (st.missionProg < m.goal) return;
+    st.missionProg = 0; st.missionsDone++; st.mission++;
+    award(m.reward * st.level, 240, 300, m.name);
+    fx.sound('mult');
+    if (st.mission >= M.length) startOverdrive();
+    else banner('MISSION COMPLETE', 'next: ' + M[st.mission].name + ' · ' + M[st.mission].hint, 2.6, 'mission');
+  }
+
+  function startOverdrive() {
+    st.overdriveT = C.overdrive.time;
+    st.jackpotLit = true; st.rampLit = true;
+    for (const l of st.world.lanes) l.lit = true;
+    banner('NEON OVERDRIVE', C.overdrive.time + 's · 2x scoring · all shots lit', 3, 'multiball');
+    fx.sound('highscore'); fx.shake(8);
+    if (!st.multiball) startMultiball(true);
+  }
+
+  // ---- Drift Meter ----
+  function addDrift(v) {
+    if (st.mode !== 'play' || st.tilted || st.driftT > 0) return;
+    st.drift = Math.min(1, st.drift + v);
+    if (st.drift >= 1) {
+      st.driftT = DR.time;
+      if (st.multiball) st.jackpotLit = true;
+      else if (!st.world.saucer.lit) st.lockLit = true;
+      banner('DRIFT MAX', '2x scoring · ' + (st.multiball ? 'jackpot lit' : 'lock lit'), 2.2, 'jackpot');
+      fx.sound('lit');
+    }
+  }
+
+  function loseDrift() { st.drift = 0; st.driftT = 0; }
+
+  function collectJackpot(x, y) {
+    st.jackpotLit = false; stats.jackpot++; st.jackpots++;
+    const pts = award(st.jackpotValue, x, y - 30, 'JACKPOT');
+    banner('JACKPOT ' + Math.round(pts / 1000) + 'K', 'ramp relights it', 2.2, 'jackpot');
+    st.jackpotValue = JS.base;
+    fx.sound('jackpot'); fx.burst(x, y, 'teal', 40); fx.shake(7);
+    missionEvent('jackpot');
+  }
   function floater(x, y, text, amber) { st.floaters.push({ x, y, text, t: 1.1, amber: !!amber }); if (st.floaters.length > 14) st.floaters.shift(); }
 
   // Shots that chain combos. Bumpers and slings score but never feed the chain, and repeating
@@ -46,12 +101,19 @@ const Game = (() => {
       comboF = 1 + 0.1 * (st.combo - 1);
       chained = st.combo > 1;
     }
-    const pts = Math.round((base * st.mult * comboF) / 10) * 10;
+    const pts = Math.round((base * st.mult * comboF * boost()) / 10) * 10;
     st.score += pts;
     if (label || base >= 150) floater(x, y, (label ? label + ' ' : '') + '+' + pts.toLocaleString('en-US') + (chained ? '  COMBO ' + st.combo : ''), base >= 500 || chained);
     if (!st.extraAwarded && st.score >= S.extraBallAt) {
       st.extraAwarded = true; st.ballsTotal++;
       banner('EXTRA BALL', 'one more run', 2.5); fx.sound('extra');
+    }
+    if (chained) {
+      st.bestCombo = Math.max(st.bestCombo, st.combo);
+      st.jackpotValue += JS.perCombo * st.combo;
+      fx.sound('rollover');   // combo tick
+      addDrift(DR.perCombo * Math.min(st.combo, 5));
+      missionEvent('combo', st.combo);
     }
     return pts;
   }
@@ -76,6 +138,7 @@ const Game = (() => {
     st.mode = 'play';
     serveBall();
     fx.sound('start');
+    banner('MISSION START', M[0].name + ' · ' + M[0].hint, 2.6, 'mission');
   }
 
   function launch(charge) {
@@ -113,22 +176,22 @@ const Game = (() => {
     if (st.mode !== 'play' || st.paused || st.tilted) return;
     st.tilt += 1;
     for (const b of st.balls) if (!b.held && b.layer === 0 && b.x < 425) { b.vy -= 120; b.vx += (rng() - 0.5) * 80; }
-    fx.shake(5); fx.sound('nudge');
-    if (st.tilt >= C.tilt.limit) tiltOut(); else if (st.tilt >= C.tilt.limit - 1) banner('DANGER', 'one more nudge tilts', 1.2);
+    fx.sound('nudge');
+    if (st.tilt >= C.tilt.limit) tiltOut(); else if (st.tilt >= C.tilt.limit - 1) banner('TILT WARNING', 'one more nudge tilts', 1.2, 'lock');
   }
 
   // TILT loses the ball: flippers stay dead until the next ball, no ball save, no bonus,
   // multiball is cancelled and anything waiting in the lane or a saucer is let go to drain.
   function tiltOut() {
     st.tilted = true; st.ballSaveT = 0; st.autoLaunch.length = 0;
-    st.multiball = false; st.jackpotLit = false;
+    st.multiball = false; st.jackpotLit = false; loseDrift();
     st.input.left = st.input.right = false;
     resetPlunger();
     for (const b of st.balls) {
       if (b.held) { b.y = C.H + 20; b.held = null; b.layer = 0; b.vx = 0; b.vy = 0; }
       else if (b.x < 427) b.vy = Math.max(b.vy, 200);
     }
-    banner('TILT', 'ball lost', 2.4); fx.sound('tilt'); fx.shake(8);
+    banner('TILT', 'ball lost', 2.4, 'lock'); fx.sound('tilt');
   }
 
   function rotateLanes(dir) {
@@ -142,14 +205,8 @@ const Game = (() => {
     switch (ev.kind) {
       case 'bumper':
         r.flash = 1; stats.bumper++; st.bumperHits++;
-        if (st.multiball && st.jackpotLit && r.idx === 1) {
-          st.jackpotLit = false; stats.jackpot++;
-          award(S.jackpot, r.x, r.y - 30, 'JACKPOT');
-          banner('JACKPOT', 'hit the ramp to relight', 2); fx.sound('jackpot'); fx.burst(r.x, r.y, 'amber', 40); fx.shake(6);
-        } else {
-          award(S.bumper, r.x, r.y);
-          fx.sound('bumper'); fx.burst(r.x, r.y, 'teal', 10); fx.shake(2);
-        }
+        award(S.bumper, r.x, r.y);
+        fx.sound('bumper'); fx.burst(r.x, r.y, 'teal', 10);
         break;
       case 'sling':
         r.flash = 1; stats.sling++;
@@ -159,7 +216,9 @@ const Game = (() => {
       case 'drop': {
         if (r.down) break;
         r.down = true; r.flash = 1; stats.drop++; st.targetHits++;
+        st.jackpotValue += JS.perDrop;
         award(S.drop, r.x + 18, r.y, '', 'drop');
+        missionEvent('drop');
         fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10);
         const drops = st.world.drops;
         if (drops.every((d) => d.down)) {
@@ -175,9 +234,9 @@ const Game = (() => {
         fx.sound('target'); fx.burst(r.x, r.y, 'amber', 8);
         if (!r.lit) {
           r.lit = true;
-          if (st.world.standups.every((s) => s.lit) && !st.multiball) {
-            st.rampLit = true; st.world.saucer.lit = true;
-            banner('DRIFT GATE LIT', 'ramp lit  /  lock for multiball', 2.4); fx.sound('lit');
+          if (st.world.standups.every((s) => s.lit) && !st.multiball && !st.world.saucer.lit && !st.lockLit) {
+            st.rampLit = true; st.lockLit = true;
+            banner('LOCK IS LIT', 'shoot the Drift Gate Orbit', 2.4, 'lock'); fx.sound('lit');
           }
         }
         break;
@@ -201,11 +260,14 @@ const Game = (() => {
       lane.lit = true;
       award(S.rollover, lane.x, lane.y + 22, '', 'lane');
       fx.sound('rollover');
+      addDrift(DR.perLane);
+      missionEvent('lane');
       const L = st.world.lanes;
       if (L.every((l) => l.lit)) {
         st.bonusX = Math.min(5, st.bonusX + 1);
         award(S.lanesComplete, 210, 190, 'RACING LINE');
         banner('BONUS x' + st.bonusX, 'Racing Line complete', 2); fx.sound('mult');
+        addDrift(DR.lanesComplete);
         for (const l of L) { l.lit = false; l.flash = 1; }
       }
     } else award(S.rollover / 4, lane.x, lane.y + 22);
@@ -218,13 +280,24 @@ const Game = (() => {
     if (st.rampLit) { pts += S.rampLit; label = 'POWER SLIDE LIT'; }
     award(pts, 330, 190, label, 'ramp');
     fx.sound('ramp'); fx.burst(b.x, b.y, 'teal', 16);
-    if (st.multiball && !st.jackpotLit) { st.jackpotLit = true; banner('JACKPOT LIT', 'hit the centre bumper', 1.8); }
+    if (st.multiball && !st.jackpotLit) { st.jackpotLit = true; banner('JACKPOT READY', 'shoot the Drift Gate', 1.8, 'jackpot'); }
   }
 
-  function startMultiball() {
+  function orbitMade() {
+    if (!st.lockLit || st.multiball) return;
+    st.locks++;
+    if (st.locks >= C.lock.needed) {
+      st.lockLit = false; st.world.saucer.lit = true;
+      banner('LOCK ' + st.locks + '/' + C.lock.needed, 'Drift Gate lit: MULTIBALL', 2.4, 'lock');
+    } else banner('LOCK ' + st.locks + '/' + C.lock.needed, 'orbit again to lock', 2, 'lock');
+    fx.sound('lit');
+  }
+
+  function startMultiball(overdrive) {
     st.multiball = true; st.jackpotLit = true; stats.multiball++;
+    st.locks = 0; st.lockLit = false;
     st.ballSaveT = C.ballSave.multiball;
-    st.world.saucer.lit = false; st.rampLit = false;
+    st.world.saucer.lit = false; st.rampLit = !!overdrive;
     for (const s of st.world.standups) s.lit = false;
     // Both extra balls exist from this moment (held in the lane), so the ball count can never
     // read as "one ball left" before they are kicked out.
@@ -233,7 +306,8 @@ const Game = (() => {
       nb.held = { kind: 'lane', t: delay };
       st.balls.push(nb);
     }
-    banner('MULTIBALL', 'jackpot is lit', 2.6); fx.sound('multiball'); fx.shake(6);
+    if (!overdrive) banner('MULTIBALL', 'jackpot ready at the Drift Gate', 2.6, 'multiball');
+    fx.sound('multiball'); fx.shake(6);
     fx.burst(st.world.saucer.x, st.world.saucer.y, 'amber', 50);
   }
 
@@ -273,6 +347,7 @@ const Game = (() => {
       if (py > o.y && b.y <= o.y && b.x > o.x0 && b.x < o.x1 && b.vy < 0 && st.orbitCool <= 0) {
         stats.orbit++; st.orbitCool = 0.5;
         award(S.orbit, 120, o.y, 'DRIFT ORBIT', 'orbit'); fx.sound('orbit');
+        addDrift(DR.perOrbit); orbitMade();
       }
       if ((py - C.laneY) * (b.y - C.laneY) <= 0 && py !== b.y) {
         const xc = px + ((b.x - px) * (C.laneY - py)) / (b.y - py);
@@ -285,9 +360,17 @@ const Game = (() => {
         stats.saucer++; s.flash = 1; st.saucerCool = C.saucer.hold + 0.8;
         award(S.saucer, s.x - 40, s.y + 34, 'DRIFT GATE', 'saucer');
         fx.sound('saucer');
+        missionEvent('saucer');
         if (s.lit && !st.multiball) startMultiball();
+        else if (st.multiball && st.jackpotLit) collectJackpot(s.x, s.y);
       }
     } else {
+      // A ball that has left the ramp corridor (squeezed past a rail end) is back on the
+      // playfield; without this it would ride layer 1 over the playfield walls.
+      let best = 1e9, u = 0;
+      for (const q of st.world.rampCenter) { const d = (q[0] - b.x) ** 2 + (q[1] - b.y) ** 2; if (d < best) { best = d; u = q[2]; } }
+      const half = (RP.flare && RP.flare[Math.round(u)]) || RP.half;
+      if (Math.sqrt(best) > half + C.physics.ballR + 6) { b.layer = 0; b.fromMouth = false; return; }
       const top = RP.path[0];
       if (b.x < top[0] + 6 && b.y < 210) {
         b.layer = 0;
@@ -329,12 +412,13 @@ const Game = (() => {
     }
     const live = st.balls.length + st.autoLaunch.length;
     if (live === 0) resetPlunger();
-    if (st.multiball && live <= 1) { st.multiball = false; st.jackpotLit = false; banner('MULTIBALL OVER', '', 1.4); }
+    if (st.multiball && live <= 1) { st.multiball = false; st.jackpotLit = false; banner('MULTIBALL OVER', '', 1.4, 'multiball'); }
     if (live === 0) endOfBall();
   }
 
   function endOfBall() {
     fx.sound('drain');
+    loseDrift();
     stats.maxBallTime = Math.max(stats.maxBallTime, st.ballTime);
     const bonus = st.tilted ? 0 : (st.bumperHits * 50 + st.targetHits * 100) * st.bonusX;
     st.endBonus = { bonus, shown: 0, t: 2.6, bonusX: st.bonusX };
@@ -355,6 +439,10 @@ const Game = (() => {
     st.mode = 'over'; st.overT = 0;
     st.newHigh = Storage.save(st.score);
     st.high = Math.max(st.high, st.score);
+    st.overdriveT = 0;
+    st.board = Storage.board().map((e) => ({ n: e.n, s: e.s }));
+    st.rank = -1;
+    if (Storage.qualifies(st.score)) st.entry = { chars: [0, 0, 0], pos: 0 };
     fx.sound(st.newHigh ? 'highscore' : 'gameover');
   }
 
@@ -377,6 +465,11 @@ const Game = (() => {
     }
 
     st.ballTime += dt;
+    if (st.driftT > 0) { st.driftT -= dt; st.drift = Math.max(0, st.driftT / DR.time); if (st.driftT <= 0) loseDrift(); }
+    if (st.overdriveT > 0 && (st.overdriveT -= dt) <= 0) {
+      st.overdriveT = 0; st.mission = 0; st.missionProg = 0; st.level++;
+      banner('OVERDRIVE COMPLETE', 'missions restart · level ' + st.level, 2.6, 'mission');
+    }
     if (st.plunger.charging) st.plunger.charge = Math.min(1, st.plunger.charge + dt / PL.chargeTime);
     if (st.ballSaveT > 0) st.ballSaveT -= dt;
     st.tilt = Math.max(0, st.tilt - C.tilt.decay * dt);
@@ -433,11 +526,30 @@ const Game = (() => {
     }
   }
 
+  // ---- initials entry on the game-over screen (flippers pick letters, launch confirms) ----
+  const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  function entryStep(dir) { const e = st.entry; if (e) e.chars[e.pos] = (e.chars[e.pos] + dir + 26) % 26; }
+  function entryType(ch) { const e = st.entry; if (e && /^[A-Z]$/.test(ch)) { e.chars[e.pos] = ABC.indexOf(ch); entryNext(); } }
+  function entryNext() {
+    const e = st.entry;
+    if (!e) return;
+    if (e.pos < 2) { e.pos++; return; }
+    const name = e.chars.map((i) => ABC[i]).join('');
+    st.rank = Storage.addEntry(name, st.score);
+    st.board = Storage.board().map((x) => ({ n: x.n, s: x.s }));
+    st.entry = null; st.overT = 0;
+    fx.sound('skill');
+  }
+  function entryBack() { const e = st.entry; if (e && e.pos > 0) e.pos--; }
+
+  function restart() { if (st && (st.mode === 'play' || st.mode === 'over')) { st.paused = false; start(); } }
+
   function snapshotStats() { return Object.assign({}, stats); }
 
   return {
     fx, stats, snapshotStats, fresh, start, update, launch, setFlipper, setPlunger, nudge, award, banner, floater,
-    startMultiball, laneBall, serveBall,
+    startMultiball, laneBall, serveBall, startOverdrive, missionEvent, addDrift, restart,
+    entryStep, entryType, entryNext, entryBack, ABC,
     get state() { return st; },
     togglePause() { if (st && st.mode === 'play') st.paused = !st.paused; },
   };

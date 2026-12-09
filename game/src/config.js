@@ -109,6 +109,22 @@ const CONFIG = Object.freeze({
     jackpot: 5000, extraBallAt: 50000, multCap: 5, comboWindow: 1.5,
   },
 
+  // Mission ladder (played in order, carried across balls). `goal` counts the mission's own
+  // event; COMBO RUN counts the best combo reached. Rewards scale with the ladder level.
+  missions: [
+    { id: 'lane', name: 'LANE DRIFT', goal: 4, reward: 25000, hint: 'light the 4 Racing Line lanes' },
+    { id: 'drop', name: 'DROP SWEEP', goal: 4, reward: 40000, hint: 'knock down the Clipping Points' },
+    { id: 'saucer', name: 'SAUCER LOCK', goal: 2, reward: 50000, hint: 'hit the Drift Gate twice' },
+    { id: 'combo', name: 'COMBO RUN', goal: 5, reward: 75000, hint: 'chain a 5-shot combo' },
+    { id: 'jackpot', name: 'JACKPOT HEIST', goal: 1, reward: 100000, hint: 'collect a multiball jackpot' },
+  ],
+  overdrive: { time: 20, boost: 2 },
+  // Orbit locks (2) light the Drift Gate for 3-ball multiball; the jackpot is collected there.
+  lock: { needed: 2 },
+  jackpotSys: { base: 25000, perCombo: 2500, perDrop: 5000 },
+  // Drift Meter: fills from combos and lanes; at full it boosts scoring for `time` seconds.
+  drift: { perCombo: 0.08, perLane: 0.06, lanesComplete: 0.2, perOrbit: 0.05, time: 15, boost: 2 },
+
   ballSave: { launch: 6, multiball: 8 },
   balls: 3,
   tilt: { decay: 0.4, limit: 3 },

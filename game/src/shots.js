@@ -13,12 +13,14 @@ const Shots = (() => {
     Game.fresh(seed);
     Particles.seed(makeRng(seed + 11));
     const st = Game.state;
-    st.high = 128450;
+    st.high = 150000;
+    st.board = Storage.DEFAULTS.map(([n, s]) => ({ n, s }));   // never the local profile's board
     const W = st.world;
     if (name === 'start') {
       st.mode = 'attract';
       st.balls.push(ball(CONFIG.plunger.x, CONFIG.plunger.y, 0, 0));
       W.lanes[1].lit = true; W.standups[0].lit = true;
+      st.drift = 0.35;
       return { t: 0.52 };
     }
     if (name === 'over') {
@@ -26,6 +28,8 @@ const Shots = (() => {
       st.mode = 'over'; st.overT = 3;
       st.score = 214380; st.newHigh = true; st.high = 214380; st.ball = 4; st.ballsTotal = 4; st.extraAwarded = true;
       st.mult = 1; st.bonusX = 1;
+      st.mission = 3; st.missionsDone = 3; st.jackpots = 2; st.bestCombo = 6; st.jackpotValue = 25000;
+      st.board = [{ n: 'ACE', s: 214380 }].concat(st.board.slice(0, 4)); st.rank = 0;
       W.drops[0].down = true; W.drops[1].down = true; W.drops[3].down = true;
       W.standups[2].lit = true; W.lanes[1].lit = true; W.lanes[2].lit = true; W.lanes[3].lit = true;
       W.flippers[1].angle = W.flippers[1].rest;
@@ -35,13 +39,14 @@ const Shots = (() => {
     if (name === 'multiball') {
       st.score = 186240; st.ball = 2; st.mult = 4; st.bonusX = 3; st.combo = 5; st.lastHitT = st.time = 10;
       st.multiball = true; st.jackpotLit = true; st.ballSaveT = 5;
+      st.mission = 4; st.missionsDone = 4; st.jackpotValue = 61500; st.driftT = 12; st.drift = 0.8;
       W.drops[1].down = true; W.lanes[0].lit = true; W.lanes[3].lit = true;
       st.balls.push(ball(403, 300, -10, -900, 1));
       st.balls.push(ball(214, 262, -320, 260, 0));
       st.balls.push(ball(205, 668, 240, -700, 0));
       W.flippers[0].pressed = true; W.flippers[0].angle = W.flippers[0].up;
       W.bumpers[0].flash = 0.8;
-      Game.banner('MULTIBALL', 'jackpot is lit', 2.6); st.banner.t = 1.3;
+      Game.banner('MULTIBALL', 'jackpot ready at the Drift Gate', 2.6, 'multiball'); st.banner.t = 1.3;
       Game.floater(170, 262, '+400  x5', false);
       Game.floater(330, 200, 'POWER SLIDE +3,000', true);
       st.floaters.forEach((f) => { f.t = 0.9; });
@@ -54,6 +59,8 @@ const Shots = (() => {
     st.score = 48730; st.ball = 2; st.mult = 3; st.bonusX = 2; st.combo = 4; st.lastHitT = st.time = 10;
     W.drops[0].down = true; W.drops[2].down = true;
     W.standups[0].lit = true; W.standups[1].lit = true;
+    st.mission = 1; st.missionProg = 2; st.missionsDone = 1;
+    st.lockLit = true; st.locks = 1; st.drift = 0.62; st.jackpotValue = 47500;
     W.lanes[0].lit = true; W.lanes[2].lit = true;
     W.bumpers[2].flash = 0.9;
     st.balls.push(ball(286, 352, 470, -1180, 0));   // a fast shot, so the lightning trail shows
