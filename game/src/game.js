@@ -5,7 +5,9 @@
 // Sound, particles and shake go out through Game.fx so this file stays render-free.
 const Game = (() => {
   const C = CONFIG, S = C.scoring, PL = C.plunger, RP = C.ramp, M = C.missions, DR = C.drift, JS = C.jackpotSys;
-  const fx = { sound() {}, burst() {}, shake() {} };
+  // hitStop(n): ask the live loop to hold the simulation for n fixed steps (render-side feel;
+  // a no-op in tests and the selftest, so their results never depend on it).
+  const fx = { sound() {}, burst() {}, shake() {}, hitStop() {} };
   const stats = { served: 0, drains: 0, saves: 0, unstuck: 0, oob: 0, bumper: 0, sling: 0, drop: 0, standup: 0, orbit: 0, ramp: 0, saucer: 0, rollover: 0, skill: 0, multiball: 0, jackpot: 0, maxBallTime: 0 };
   let st = null;
   let rng = Math.random;
@@ -206,7 +208,7 @@ const Game = (() => {
       case 'bumper':
         r.flash = 1; stats.bumper++; st.bumperHits++;
         award(S.bumper, r.x, r.y);
-        fx.sound('bumper'); fx.burst(r.x, r.y, 'teal', 10);
+        fx.sound('bumper'); fx.burst(r.x, r.y, 'teal', 10); fx.hitStop(4);
         break;
       case 'sling':
         r.flash = 1; stats.sling++;
@@ -219,7 +221,7 @@ const Game = (() => {
         st.jackpotValue += JS.perDrop;
         award(S.drop, r.x + 18, r.y, '', 'drop');
         missionEvent('drop');
-        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10);
+        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10); fx.hitStop(4);
         const drops = st.world.drops;
         if (drops.every((d) => d.down)) {
           st.mult = Math.min(S.multCap, st.mult + 1);
@@ -231,7 +233,7 @@ const Game = (() => {
       case 'standup': {
         r.flash = 1; stats.standup++; st.targetHits++;
         award(S.standup, r.x - 20, r.y, '', 'standup');
-        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 8);
+        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 8); fx.hitStop(4);
         if (!r.lit) {
           r.lit = true;
           if (st.world.standups.every((s) => s.lit) && !st.multiball && !st.world.saucer.lit && !st.lockLit) {

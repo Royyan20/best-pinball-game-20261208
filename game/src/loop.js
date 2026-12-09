@@ -28,6 +28,10 @@
   Game.fx.sound = (n) => Sfx.play(n);
   Game.fx.burst = (x, y, tone, n) => Particles.burst(x, y, tone, n);
   Game.fx.shake = (a) => Render.addShake(a);
+  // hit-stop: 4 fixed steps (~33 ms) of held simulation after a bumper/target hit; counted in
+  // steps, never wall time, so a given input sequence always produces the same game
+  let freeze = 0;
+  Game.fx.hitStop = (n) => { freeze = Math.max(freeze, n); };
   Game.fresh(seed || ((Math.random() * 1e9) | 0) + 1);
   Particles.seed(makeRng(seed || 7));
   Input.attach(canvas);
@@ -41,7 +45,10 @@
     if (!st.paused) {
       acc += frameDt;
       let n = 0;
-      while (acc >= DT && n < 12) { Game.update(DT); acc -= DT; n++; }
+      while (acc >= DT && n < 12) {
+        if (freeze > 0) freeze--; else Game.update(DT);
+        acc -= DT; n++;
+      }
       if (n === 12) acc = 0;
       Particles.update(frameDt);
       t += frameDt;

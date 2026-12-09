@@ -214,10 +214,10 @@ const Render = (() => {
         x += dx * l; y += dy * l; pts.push([x, y]);
         dir = (dir + (noise(i * 13 + k, 6.1) > 0.5 ? 1 : 7)) % 8;
       }
-      c.strokeStyle = alpha(col, 0.16); c.lineWidth = 1.3;
+      c.strokeStyle = alpha(col, 0.08); c.lineWidth = 1.3;
       pathPoly(c, pts); c.stroke();
       for (const p of [pts[0], pts[pts.length - 1]]) {
-        c.fillStyle = alpha(col, 0.22); c.beginPath(); c.arc(p[0], p[1], 2.6, 0, TAU); c.fill();
+        c.fillStyle = alpha(col, 0.12); c.beginPath(); c.arc(p[0], p[1], 2.6, 0, TAU); c.fill();
         c.fillStyle = 'rgba(6,3,14,0.9)'; c.beginPath(); c.arc(p[0], p[1], 1.1, 0, TAU); c.fill();
       }
     }
@@ -305,10 +305,10 @@ const Render = (() => {
     c.save();
     pathPoly(c, floor, true); c.clip();
     const pool = c.createRadialGradient(240, 300, 10, 240, 300, 300);
-    pool.addColorStop(0, 'rgba(34,224,255,0.12)'); pool.addColorStop(0.5, 'rgba(34,224,255,0.05)'); pool.addColorStop(1, 'rgba(34,224,255,0)');
+    pool.addColorStop(0, 'rgba(34,224,255,0.07)'); pool.addColorStop(0.5, 'rgba(34,224,255,0.03)'); pool.addColorStop(1, 'rgba(34,224,255,0)');
     c.fillStyle = pool; c.fillRect(40, 0, 440, 800);
     const warm = c.createRadialGradient(240, 640, 10, 240, 640, 260);
-    warm.addColorStop(0, 'rgba(255,47,210,0.10)'); warm.addColorStop(1, 'rgba(255,47,210,0)');
+    warm.addColorStop(0, 'rgba(255,47,210,0.06)'); warm.addColorStop(1, 'rgba(255,47,210,0)');
     c.fillStyle = warm; c.fillRect(40, 300, 440, 500);
     circuit(c);
     // centre emblem: nested neon diamonds
@@ -425,12 +425,8 @@ const Render = (() => {
     label(c, 'CLIPPING POINTS', 152, 488, { size: 9, rot: 0.08 });
     label(c, 'APEX TARGETS', 326, 466, { size: 9, rot: -0.75 });
     label(c, 'CHICANE', 240, 342, { size: 9, color: K.purpleBright });
-    label(c, 'KERB', 158, 625, { size: 7.5, rot: 1.2, color: K.text });
-    label(c, 'KERB', 322, 625, { size: 7.5, rot: -1.2, color: K.text });
     label(c, 'INSIDE LINE', 134, 612, { size: 7, rot: -Math.PI / 2, spacing: 1, color: K.tealBright });
     label(c, 'INSIDE LINE', 346, 600, { size: 7, rot: Math.PI / 2, spacing: 1, color: K.magentaBright });
-    label(c, 'RUN-OFF', 104, 720, { size: 7, rot: -Math.PI / 2, spacing: 1 });
-    label(c, 'RUN-OFF', 376, 720, { size: 7, rot: Math.PI / 2, spacing: 1 });
     label(c, 'LAUNCH', 447.5, 700, { size: 8, rot: -Math.PI / 2, spacing: 2.5, color: K.amber });
     label(c, 'DRAIN', 240, 792, { size: 7.5, color: alpha(K.textDim, 0.6), spacing: 3 });
     return cv;
@@ -509,7 +505,7 @@ const Render = (() => {
       x.shadowColor = K.amber; x.shadowBlur = (m ? 12 : 4) * scale * dpr;
       x.strokeStyle = m ? K.amber : alpha(K.amber, 0.45); x.lineWidth = 1.6; x.stroke();
       x.restore();
-      const y0 = C.HUD_H + 46, h = 50, my = T_TOP - 18;
+      const y0 = SY0, h = SH, my = T_TOP - 14;
       plate(x, 20, y0, 214, h, 9, alpha(od ? '#ffffff' : K.amber, 0.85));
       plate(x, 242, y0, 104, h, 9, alpha(K.magenta, 0.85));
       plate(x, 354, y0, 106, h, 9, alpha(mb ? '#ffffff' : K.teal, 0.85));
@@ -525,56 +521,63 @@ const Render = (() => {
 
   // Backbox status strip. Systems are colour-coded: missions amber, locks magenta, jackpot
   // cyan, multiball white; the Drift Meter runs cyan to magenta.
+  const SY0 = C.HUD_H + 42, SH = 62;   // status strip: just under the sign, above the meter
+  const OBJECTIVE = { lane: 'NEXT: light the 4 Racing Line lanes', drop: 'NEXT: knock down the Clipping Points',
+    saucer: 'NEXT: shoot the Drift Gate twice', combo: 'NEXT: chain 5 different shots', jackpot: 'NEXT: collect a multiball jackpot' };
   function drawStatus(c, st, t) {
-    const y0 = C.HUD_H + 46, h = 50;
-    // missions
+    const y0 = SY0;
+    // missions (amber)
     const M = C.missions, od = st.overdriveT > 0;
     if (od) {
-      label(c, 'NEON OVERDRIVE', 127, y0 + 16, { size: 12, weight: 800, color: '#ffffff', spacing: 2, glow: K.magenta });
-      label(c, Math.ceil(st.overdriveT) + 's  ·  2x  ·  ALL SHOTS LIT', 127, y0 + 35, { size: 8.5, color: K.amberBright, spacing: 1 });
+      label(c, 'NEON OVERDRIVE', 127, y0 + 18, { size: 15, weight: 800, color: '#ffffff', spacing: 2, glow: K.magenta });
+      label(c, Math.ceil(st.overdriveT) + 's  ·  2x SCORING', 127, y0 + 37, { size: 10, weight: 800, color: K.amberBright, spacing: 1 });
+      label(c, 'ALL SHOTS LIT  ·  3-BALL', 127, y0 + 52, { size: 8, color: K.text, spacing: 1.5 });
     } else {
       const m = M[Math.min(st.mission, M.length - 1)];
-      label(c, 'MISSION ' + Math.min(st.mission + 1, M.length) + '/' + M.length, 30, y0 + 11, { align: 'left', size: 7, color: K.amber, spacing: 1.5 });
-      label(c, '+' + Math.round(m.reward * st.level / 1000) + 'K', 224, y0 + 11, { align: 'right', size: 8, color: K.amberBright, spacing: 0.5 });
-      label(c, m.name, 30, y0 + 27, { align: 'left', size: 13, weight: 800, color: K.amberBright, spacing: 1.2 });
+      label(c, 'MISSION ' + Math.min(st.mission + 1, M.length) + '/' + M.length, 30, y0 + 10, { align: 'left', size: 8, weight: 800, color: K.amber, spacing: 1.5 });
+      label(c, '+' + Math.round(m.reward * st.level / 1000) + 'K', 224, y0 + 10, { align: 'right', size: 9, weight: 800, color: K.amberBright, spacing: 0.5 });
+      label(c, m.name, 30, y0 + 26, { align: 'left', size: 16, weight: 800, color: K.amberBright, spacing: 1.2 });
+      label(c, OBJECTIVE[m.id] || m.hint, 30, y0 + 41, { align: 'left', size: 7.5, weight: 700, color: K.text, spacing: 0.3 });
       // progress pips for the current mission, ladder ticks for the five missions
       for (let i = 0; i < m.goal; i++) {
-        const on = i < st.missionProg, x = 30 + i * 15;
-        c.save(); if (on) glow(c, K.amber, 0.8);
-        roundRect(c, x, y0 + 37, 11, 6, 3); c.fillStyle = on ? K.amber : 'rgba(255,177,59,0.16)'; c.fill();
+        const on = i < st.missionProg, x = 30 + i * 20;
+        c.save(); if (on) glow(c, K.amber, 0.9);
+        roundRect(c, x, y0 + 48, 16, 9, 4.5); c.fillStyle = on ? K.amber : 'rgba(255,177,59,0.18)'; c.fill();
         c.restore();
+        c.strokeStyle = alpha(K.amber, 0.6); c.lineWidth = 0.8; roundRect(c, x, y0 + 48, 16, 9, 4.5); c.stroke();
       }
       for (let i = 0; i < M.length; i++) {
-        const x = 168 + i * 12, done = i < st.mission;
-        c.beginPath(); c.arc(x, y0 + 40, 3.6, 0, TAU);
+        const x = 168 + i * 13, done = i < st.mission;
+        c.beginPath(); c.arc(x, y0 + 52.5, 5, 0, TAU);
         c.fillStyle = done ? K.amberBright : i === st.mission ? alpha(K.amber, 0.55) : 'rgba(255,255,255,0.08)'; c.fill();
-        c.strokeStyle = alpha(K.amber, 0.7); c.lineWidth = 1; c.stroke();
+        c.strokeStyle = alpha(K.amber, 0.75); c.lineWidth = 1; c.stroke();
       }
     }
     // locks (magenta)
     const lockReady = st.world.saucer.lit && !st.multiball;
-    label(c, st.multiball ? 'LOCKED 2/2' : lockReady ? 'MB READY' : 'LOCK ' + st.locks + '/' + C.lock.needed, 294, y0 + 13, { size: 9.5, weight: 800, color: K.magentaBright, spacing: 1 });
+    label(c, st.multiball ? 'LOCKED 2/2' : lockReady ? 'MB READY' : 'LOCK ' + st.locks + '/' + C.lock.needed, 294, y0 + 13, { size: 11, weight: 800, color: K.magentaBright, spacing: 1 });
     for (let i = 0; i < C.lock.needed; i++) {
       const held = i < st.locks || lockReady || st.multiball, lit = !held && st.lockLit && Math.sin(t * 8) > -0.2;
-      const x = 278 + i * 32, y = y0 + 33;
-      c.save(); if (held || lit) glow(c, K.magenta, 1);
-      c.beginPath(); c.arc(x, y, 8, 0, TAU);
+      const x = 274 + i * 40, y = y0 + 40, r = 11;
+      c.save(); if (held || lit) glow(c, K.magenta, 1.1);
+      c.beginPath(); c.arc(x, y, r, 0, TAU);
       c.fillStyle = held ? K.magenta : lit ? alpha(K.magenta, 0.45) : 'rgba(255,47,210,0.08)'; c.fill();
       c.restore();
-      c.strokeStyle = alpha(K.magentaBright, 0.85); c.lineWidth = 1.3; c.beginPath(); c.arc(x, y, 8, 0, TAU); c.stroke();
-      if (held) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x - 2, y - 2, 2.6, 0, TAU); c.fill(); }   // held-ball glint
+      c.strokeStyle = alpha(K.magentaBright, 0.9); c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke();
+      if (held) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x - 3, y - 3, 3.4, 0, TAU); c.fill(); }   // held-ball glint
     }
     // jackpot (cyan) + multiball (white)
-    label(c, 'JACKPOT', 407, y0 + 11, { size: 7, color: K.tealBright, spacing: 2 });
+    label(c, 'JACKPOT', 407, y0 + 11, { size: 8, weight: 800, color: K.tealBright, spacing: 2 });
     const jv = Math.round(st.jackpotValue * Math.max(1, st.mult) / 1000);
-    label(c, jv + 'K', 407, y0 + 27, { size: 15, weight: 800, color: st.jackpotLit && st.multiball ? '#ffffff' : K.tealBright, spacing: 0.5, glow: st.jackpotLit && st.multiball ? K.teal : null });
+    const hot = st.jackpotLit && st.multiball;
+    label(c, jv + 'K', 407, y0 + 31, { size: 18, weight: 800, color: hot ? '#ffffff' : K.tealBright, spacing: 0.5, glow: hot ? K.teal : null });
     const mbText = st.multiball ? (st.jackpotLit ? 'JACKPOT READY' : 'MULTIBALL') : 'MULTIBALL';
-    c.globalAlpha = st.multiball ? (st.jackpotLit ? 0.65 + 0.35 * Math.sin(t * 8) : 1) : 0.35;
-    label(c, mbText, 407, y0 + 42, { size: 7.5, weight: 800, color: '#ffffff', spacing: 1.2 });
+    c.globalAlpha = st.multiball ? (st.jackpotLit ? 0.7 + 0.3 * Math.sin(t * 8) : 1) : 0.4;
+    label(c, mbText, 407, y0 + 51, { size: 8.5, weight: 800, color: '#ffffff', spacing: 1.2 });
     c.globalAlpha = 1;
     // drift meter
-    const my = T_TOP - 18, mx0 = 86, mx1 = 452, full = st.driftT > 0;
-    label(c, 'DRIFT', 30, my + 3, { align: 'left', size: 8, weight: 800, color: full ? '#ffffff' : K.tealBright, spacing: 2 });
+    const my = T_TOP - 14, mx0 = 86, mx1 = 452, full = st.driftT > 0;
+    label(c, 'DRIFT', 30, my + 3, { align: 'left', size: 8.5, weight: 800, color: full ? '#ffffff' : K.tealBright, spacing: 2 });
     const fw = (mx1 - mx0 - 4) * Math.max(0, Math.min(1, st.drift));
     if (fw > 1) {
       const g = c.createLinearGradient(mx0, 0, mx1, 0);
@@ -735,6 +738,22 @@ const Render = (() => {
     c.restore();
   }
 
+  // The active mission's targets pulse amber on the table ("shoot here").
+  function missionId(st) {
+    if (st.mode !== 'play' || st.overdriveT > 0) return '';
+    const m = C.missions[st.mission];
+    return m ? m.id : '';
+  }
+  function missionPulse(t) { return 0.5 + 0.5 * Math.sin(t * 6); }
+  function shootRing(c, x, y, r, t) {
+    const p = missionPulse(t);
+    c.save();
+    c.shadowColor = K.amber; c.shadowBlur = (8 + 10 * p) * scale * dpr;
+    c.strokeStyle = alpha(K.amberBright, 0.45 + 0.5 * p); c.lineWidth = 2;
+    c.beginPath(); c.arc(x, y, r + 2 * p, 0, TAU); c.stroke();
+    c.restore();
+  }
+
   // drop targets carry their own neon colours (blue, pink, green, amber); standups are purple
   const DROP_COL = [['blue', 'blueBright'], ['pink', 'magentaBright'], ['green', 'greenBright'], ['amber', 'amberBright']];
   const LANE_COL = [['green', 'greenBright'], ['teal', 'tealBright'], ['magenta', 'magentaBright'], ['amber', 'amberBright']];
@@ -753,6 +772,14 @@ const Render = (() => {
         if (d.flash > 0) glow(c, '#ffffff', d.flash);
         drawBlock(c, d, C.dropHalf, 12, d.flash > 0 ? ['#ffffff', colB] : [mix(col, '#0a0618', 0.35), mix(col, '#0a0618', 0.75)], colB, 'rgba(255,255,255,0.85)', HT.drop, col);
         c.restore();
+        if (missionId(st) === 'drop') {
+          const p = missionPulse(t);
+          c.save(); c.translate(d.x, d.y - HT.drop * HK); c.rotate(d.ang);
+          c.shadowColor = K.amber; c.shadowBlur = (8 + 10 * p) * scale * dpr;
+          c.strokeStyle = alpha(K.amberBright, 0.45 + 0.5 * p); c.lineWidth = 2;
+          roundRect(c, -C.dropHalf - 4, -10, C.dropHalf * 2 + 8, 20, 6); c.stroke();
+          c.restore();
+        }
       }
       label(c, String(d.idx + 1), d.x + Math.sin(d.ang) * 16, d.y - Math.cos(d.ang) * 16 - (d.down ? 0 : HT.drop * HK), { size: 8, color: d.down ? colB : K.textDim, spacing: 0 });
     });
@@ -777,6 +804,7 @@ const Render = (() => {
       c.restore();
       c.strokeStyle = l.lit ? lcB : alpha(lc, 0.75); c.lineWidth = 1.5;
       c.beginPath(); c.arc(l.x, l.y, 7.5, 0, TAU); c.stroke();
+      if (!l.lit && missionId(st) === 'lane') shootRing(c, l.x, l.y, 10.5, t);
       if (skill) {
         c.save(); glow(c, K.amberBright, 1);
         c.strokeStyle = K.amberBright; c.globalAlpha = 0.6 + 0.4 * Math.sin(t * 10); c.lineWidth = 2.2;
@@ -809,6 +837,7 @@ const Render = (() => {
     c.beginPath(); c.arc(s.x, s.y, s.r - 1, 0, TAU); c.stroke();
     if (jack || lit) { c.globalAlpha = 0.5 + 0.4 * Math.sin(t * 6); c.lineWidth = 1.6; c.beginPath(); c.arc(s.x, s.y, s.r + 7, 0, TAU); c.stroke(); }
     c.restore();
+    if (missionId(st) === 'saucer' && !jack && !lit) { shootRing(c, s.x, s.y, s.r + 8, t); shootRing(c, s.x, s.y, s.r + 15, t + 0.5); }
     label(c, jack ? 'JACKPOT' : lit ? 'MULTIBALL' : 'DRIFT GATE', s.x + 4, s.y - 31, { size: jack || lit ? 10 : 9, weight: 800, color: jack ? K.tealBright : lit ? '#ffffff' : K.magentaBright });
   }
 
@@ -941,6 +970,17 @@ const Render = (() => {
     const save = st.ballSaveT > 0 && st.mode === 'play';
     insertLamp(c, 240, 742, 12, save && Math.sin(t * 8) > -0.3, 'SAVE', 6.5);
     if (st.multiball) label(c, 'MULTIBALL', 240, 596, { size: 10, color: K.amberBright, spacing: 3, glow: K.amber });
+    else if (missionId(st) === 'combo') {
+      // COMBO RUN: the live chain as five links
+      const live = st.time - st.lastHitT < C.scoring.comboWindow ? st.combo : 0;
+      label(c, 'COMBO CHAIN', 240, 592, { size: 7.5, weight: 800, color: K.amberBright, spacing: 2 });
+      for (let i = 0; i < 5; i++) {
+        const x = 204 + i * 18, on = i < live;
+        c.save(); if (on) glow(c, K.amber, 0.9);
+        roundRect(c, x - 7, 600, 14, 7, 3.5); c.fillStyle = on ? K.amber : 'rgba(255,177,59,0.18)'; c.fill();
+        c.restore();
+      }
+    }
   }
 
   function drawFlipper(c, f, side) {
@@ -1009,10 +1049,10 @@ const Render = (() => {
       const k = i / (n - 1);
       const col = k < 0.5 ? mix(K.magenta, K.purple, k * 2) : mix(K.purple, K.teal, (k - 0.5) * 2);
       c.strokeStyle = col.replace('rgb(', 'rgba(').replace(')', ',' + (a * 0.3 * k).toFixed(3) + ')');
-      c.lineWidth = C.physics.ballR * 2.2 * k;
+      c.lineWidth = C.physics.ballR * 3.3 * k;
       c.beginPath(); c.moveTo(pts[i - 1][0], pts[i - 1][1]); c.lineTo(pts[i][0], pts[i][1]); c.stroke();
       c.strokeStyle = 'rgba(255,255,255,' + (a * 0.3 * k * k).toFixed(3) + ')';
-      c.lineWidth = C.physics.ballR * 0.7 * k;
+      c.lineWidth = C.physics.ballR * 1.05 * k;
       c.stroke();
     }
     c.restore();
@@ -1048,7 +1088,7 @@ const Render = (() => {
       zig.push([head[0], head[1], 1]);
       // outer glow, then hot core; tail fades
       for (const [w, col, al] of [[7 + 4 * power, K.teal, 0.22], [3.2, K.tealBright, 0.6], [1.4, '#ffffff', 0.95]]) {
-        c.lineWidth = w;
+        c.lineWidth = w * 1.5;
         for (let i = 1; i < zig.length; i++) {
           c.strokeStyle = alpha(col, al * power * (0.25 + 0.75 * zig[i][2]));
           c.beginPath(); c.moveTo(zig[i - 1][0], zig[i - 1][1]); c.lineTo(zig[i][0], zig[i][1]); c.stroke();
@@ -1086,9 +1126,9 @@ const Render = (() => {
     c.save();
     c.translate(b.x + 2.5 + floorLift * 0.3, b.y + 3 - floorLift + floorLift * 0.45);
     c.scale(1, k);
-    const sg = c.createRadialGradient(0, 0, 1, 0, 0, R * 1.15);
-    sg.addColorStop(0, 'rgba(0,0,0,0.6)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = sg; c.beginPath(); c.ellipse(0, 0, R * 1.15, R * 0.8, 0, 0, TAU); c.fill();
+    const sg = c.createRadialGradient(0, 0, 1, 0, 0, R * 1.4);
+    sg.addColorStop(0, 'rgba(0,0,0,0.85)'); sg.addColorStop(0.6, 'rgba(0,0,0,0.45)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sg; c.beginPath(); c.ellipse(0, 0, R * 1.4, R * 1.0, 0, 0, TAU); c.fill();
     c.restore();
     c.save();
     c.translate(b.x, b.y - lift);
@@ -1098,7 +1138,12 @@ const Render = (() => {
     g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, '#dfe7ef'); g.addColorStop(0.75, '#7d8b9a'); g.addColorStop(1, '#2b3541');
     c.fillStyle = g;
     c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
-    c.strokeStyle = 'rgba(8,4,20,0.85)'; c.lineWidth = 1.1; c.beginPath(); c.arc(0, 0, R + 0.3, 0, TAU); c.stroke();
+    c.strokeStyle = 'rgba(8,4,20,0.9)'; c.lineWidth = 1.3; c.beginPath(); c.arc(0, 0, R + 0.4, 0, TAU); c.stroke();
+    // bright outer halo ring: the ball reads first in any still
+    c.save();
+    c.shadowColor = '#ffffff'; c.shadowBlur = 10 * scale * dpr;
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.6; c.beginPath(); c.arc(0, 0, R + 2.6, 0, TAU); c.stroke();
+    c.restore();
     c.strokeStyle = alpha(K.magentaBright, 0.6); c.lineWidth = 1.2;
     c.beginPath(); c.arc(0, 0, R - 0.6, Math.PI * 0.15, Math.PI * 0.85); c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.95)';
@@ -1292,7 +1337,9 @@ const Render = (() => {
     const skillBlink = st.skillActive && st.mode === 'play' ? st.skillLane + ':' + Math.floor(t * 20) : '-';
     const tKey = W.drops.map((d) => (d.down ? 'd' : 'u') + q(d.flash)).join('') + W.standups.map((u) => (u.lit ? 'l' : 'o') + q(u.flash)).join('') +
       W.lanes.map((l) => (l.lit ? 'l' : 'o') + q(l.flash)).join('') + skillBlink;
-    cachedRegion(f, 'targets', tKey, 60, 120, 440, 520, (x) => drawTargets(x, st, t));
+    const mid = missionId(st);
+    const pulseKey = mid === 'drop' || mid === 'lane' ? mid + Math.round(missionPulse(t) * 8) : '';
+    cachedRegion(f, 'targets', tKey + pulseKey, 60, 120, 440, 520, (x) => drawTargets(x, st, t));
     drawSaucer(f, st, t);
     for (const [i, side] of [[0, 'left'], [1, 'right']]) {
       const fl = W.flippers[i], k = Math.round(fl.angle * 400) + ':' + Math.round(Math.min(1, Math.abs(fl.omega || 0) / 18) * 5);

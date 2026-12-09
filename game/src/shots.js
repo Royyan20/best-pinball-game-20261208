@@ -1,7 +1,8 @@
 'use strict';
-// ?shot=start|play|multiball|over&seed=N : stages a fixed, seeded game state so screenshots are
+// ?shot=hero|attract|play|multiball|overdrive|over&seed=N (start = hero) : stages a fixed, seeded game state so screenshots are
 // reproducible renders of this code. The frame is then drawn without advancing the simulation.
 const Shots = (() => {
+  const C_MISSIONS = () => CONFIG.missions.length;
   function ball(x, y, vx, vy, layer) {
     const b = Physics.makeBall(x, y, vx, vy);
     b.layer = layer || 0;
@@ -16,7 +17,8 @@ const Shots = (() => {
     st.high = 150000;
     st.board = Storage.DEFAULTS.map(([n, s]) => ({ n, s }));   // never the local profile's board
     const W = st.world;
-    if (name === 'start') {
+    if (name === 'start') name = 'hero';
+    if (name === 'attract') {
       st.mode = 'attract';
       st.balls.push(ball(CONFIG.plunger.x, CONFIG.plunger.y, 0, 0));
       W.lanes[1].lit = true; W.standups[0].lit = true;
@@ -36,6 +38,27 @@ const Shots = (() => {
       return { t: 0.32 };
     }
     st.mode = 'play';
+    if (name === 'overdrive') {
+      // the capstone: all five missions done, NEON OVERDRIVE running with three balls
+      st.score = 412860; st.high = 412860; st.ball = 3; st.mult = 5; st.bonusX = 4; st.combo = 3; st.lastHitT = st.time = 10;
+      st.mission = C_MISSIONS(); st.missionsDone = 5; st.overdriveT = 14.2;
+      st.multiball = true; st.jackpotLit = true; st.rampLit = true; st.jackpotValue = 72500; st.ballSaveT = 4;
+      for (const l of W.lanes) l.lit = true;
+      for (const u of W.standups) u.lit = true;
+      st.balls.push(ball(401, 330, -20, -1050, 1));
+      st.balls.push(ball(168, 372, 520, -1080, 0));
+      st.balls.push(ball(286, 640, -380, -1100, 0));
+      W.flippers[1].pressed = true; W.flippers[1].angle = W.flippers[1].up;
+      W.bumpers[0].flash = 0.9; W.bumpers[2].flash = 0.5;
+      Game.banner('NEON OVERDRIVE', '20s · 2x scoring · all shots lit', 3, 'multiball'); st.banner.t = 1.6;
+      Game.floater(170, 262, '+2,000  x2', true);
+      Game.floater(330, 200, 'POWER SLIDE +40,000', true);
+      st.floaters.forEach((f) => { f.t = 0.9; });
+      Particles.burst(165, 305, 'teal', 14);
+      Particles.burst(286, 600, 'amber', 10);
+      Particles.update(0.1);
+      return { t: 2.3 };
+    }
     if (name === 'multiball') {
       st.score = 186240; st.ball = 2; st.mult = 4; st.bonusX = 3; st.combo = 5; st.lastHitT = st.time = 10;
       st.multiball = true; st.jackpotLit = true; st.ballSaveT = 5;
