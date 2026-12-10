@@ -8,7 +8,28 @@
 // never sees any of this. Neon arcade look: deep indigo floor with circuit traces, glowing
 // tubes, chrome metal; colours are organised by role so labels and the ball stay readable.
 const Render = (() => {
-  const C = CONFIG, K = C.colors;
+  const C = CONFIG;
+  // Clean table palette (render-side override of CONFIG.colors): deep navy surface, cyan for
+  // rails/lines/text, amber for ramps/jackpot/highlights, red for targets, white text. The old
+  // magenta/purple/green/pink keys map onto these so every draw call stays in the palette.
+  const CYAN = '#35d5ff', CYANB = '#c4f2ff', AMB = '#ffb020', AMBB = '#ffd98a', REDC = '#ff3b30', REDCB = '#ffb3ad';
+  const K = Object.assign({}, C.colors, {
+    page: '#070b26', bezel: '#0f1848', fieldTop: '#18235f', fieldBot: '#0d1440',
+    teal: CYAN, tealBright: CYANB, tealDim: '#0d4a74',
+    amber: AMB, amberBright: AMBB, amberDim: '#7a5410',
+    magenta: CYAN, magentaBright: CYANB, pink: REDC,
+    purple: '#3d5ab8', purpleBright: '#a9bdf2',
+    green: CYAN, greenBright: CYANB, blue: CYAN, blueBright: CYANB,
+    red: REDC, redBright: REDCB,
+    text: '#f2f6ff', textDim: '#a9b8e4',
+    steel: { dark: '#10163a', mid: '#8d9ac8', hi: '#f4f7ff' },
+    guide: { dark: '#06324a', mid: CYAN, hi: '#eafaff', glow: CYAN },
+    neonM: { dark: '#06324a', mid: CYAN, hi: '#eafaff', glow: CYAN },
+    neonP: { dark: '#121c4e', mid: '#6d86d6', hi: '#e3eaff' },
+    gold: { dark: '#3d2a06', mid: AMB, hi: '#fff0cc', glow: AMB },
+  });
+  // flat (no glow) tones for the raised ramp edges: crisp lines, no bloom
+  const FLAT_AMB = { dark: '#3d2a06', mid: AMB, hi: '#fff3d6' }, FLAT_CYAN = { dark: '#06324a', mid: CYAN, hi: '#f0fbff' };
   const VIEW_H = C.HUD_H + C.H + C.FOOT_H;
   const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
   const TAU = Math.PI * 2;
@@ -110,7 +131,7 @@ const Render = (() => {
       c.lineJoin = 'round'; c.lineWidth = o.haloW || 3; c.strokeStyle = 'rgba(6,10,16,0.85)';
       c.strokeText(text, 0, 0);
     }
-    if (o.glow) { c.shadowColor = o.glow; c.shadowBlur = 8 * dpr; }
+    if (o.glow) { c.shadowColor = o.glow; c.shadowBlur = 5 * dpr; }
     c.fillStyle = o.color || K.textDim;
     c.fillText(text, 0, 0);
     c.restore();
@@ -173,9 +194,9 @@ const Render = (() => {
       // neon: the tube itself is the light; a halo around it and a white-hot core
       // two-stage halo: a wide faint bloom, then a tight one, so the falloff has no hard edge
       c.save();
-      c.shadowColor = alpha(tone.glow, 0.55); c.shadowBlur = 22 * scale * dpr;
+      c.shadowColor = alpha(tone.glow, 0.3); c.shadowBlur = 9 * scale * dpr;
       c.strokeStyle = tone.mid; c.lineWidth = w; pathPoly(c, pts); c.stroke();
-      c.shadowColor = tone.glow; c.shadowBlur = 7 * scale * dpr;
+      c.shadowColor = alpha(tone.glow, 0.6); c.shadowBlur = 3 * scale * dpr;
       c.stroke();
       c.restore();
       c.strokeStyle = tone.mid; c.lineWidth = w; pathPoly(c, pts); c.stroke();
@@ -193,10 +214,11 @@ const Render = (() => {
 
   // light a neon tube throws onto the floor beneath it (drawn before the tube)
   function floorSpill(c, pts, color, w, a) {
+    if (!color) return;   // non-glowing (flat) tones throw no light
     c.save();
     c.lineCap = 'round'; c.lineJoin = 'round';
     c.filter = 'blur(' + (6 * scale * dpr).toFixed(1) + 'px)';
-    c.strokeStyle = alpha(color, a); c.lineWidth = w;
+    c.strokeStyle = alpha(color, a * 0.45); c.lineWidth = w;
     pathPoly(c, pts); c.stroke();
     c.restore();
   }
@@ -238,7 +260,7 @@ const Render = (() => {
     c.textAlign = align || 'center'; c.textBaseline = 'middle';
     if (c.letterSpacing !== undefined) c.letterSpacing = size * 0.06 + 'px';
     c.lineJoin = 'round';
-    c.shadowColor = alpha(color, 0.6); c.shadowBlur = 30 * scale * dpr;
+    c.shadowColor = alpha(color, 0.5); c.shadowBlur = 14 * scale * dpr;
     c.strokeStyle = alpha(color, 0.9); c.lineWidth = size * 0.16; c.strokeText(text, x, y);
     c.shadowColor = color; c.shadowBlur = 10 * scale * dpr; c.strokeText(text, x, y);
     c.shadowBlur = 8 * scale * dpr;
@@ -267,6 +289,17 @@ const Render = (() => {
 
   // Wormhole Ring base: a recessed dark disc with an amber dot track, a purple outer rim and a
   // teal inner ring round the core. The dots and the core are drawn live (they light up).
+  // A very fine deterministic starfield: texture that says "surface", never competes with routes.
+  function stars(c) {
+    c.save();
+    for (let i = 0; i < 260; i++) {
+      const x = 40 + noise(i, 7.1) * 400, y = 20 + noise(i, 8.3) * 780, r = 0.4 + noise(i, 9.7) * 0.8;
+      c.fillStyle = 'rgba(220,235,255,' + (0.08 + noise(i, 4.4) * 0.22).toFixed(3) + ')';
+      c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+    }
+    c.restore();
+  }
+
   function ringBase(c) {
     const G = C.ring;
     c.save();
@@ -305,15 +338,13 @@ const Render = (() => {
   function driftRamp(c) {
     const lane = () => { c.beginPath(); c.moveTo(80, 560); c.lineTo(80, 240); c.bezierCurveTo(80, 172, 98, 130, 136, 98); };
     c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-    c.filter = 'blur(' + (8 * scale * dpr).toFixed(1) + 'px)';
-    c.strokeStyle = alpha(K.purple, 0.5); c.lineWidth = 44; lane(); c.stroke();
-    c.filter = 'none';
-    c.strokeStyle = '#05020c'; c.lineWidth = 40; lane(); c.stroke();
-    c.strokeStyle = K.purpleBright; c.lineWidth = 37; lane(); c.stroke();
-    const g = c.createLinearGradient(64, 0, 96, 0);
-    g.addColorStop(0, 'rgba(40,14,86,0.97)'); g.addColorStop(0.5, 'rgba(84,36,160,0.95)'); g.addColorStop(1, 'rgba(40,14,86,0.97)');
-    c.strokeStyle = g; c.lineWidth = 31; lane(); c.stroke();
-    c.strokeStyle = alpha(K.purpleBright, 0.22); c.lineWidth = 1; lane(); c.stroke();
+    // soft drop shadow so the lane reads as raised
+    c.save(); c.translate(3, 4); c.filter = 'blur(' + (4 * scale * dpr).toFixed(1) + 'px)';
+    c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 40; lane(); c.stroke();
+    c.restore();
+    c.strokeStyle = '#05081c'; c.lineWidth = 40; lane(); c.stroke();
+    c.strokeStyle = K.teal; c.lineWidth = 36; lane(); c.stroke();
+    c.strokeStyle = '#24327e'; c.lineWidth = 31; lane(); c.stroke();
     c.restore();
     // fade the return leg out below the inner wall
     c.save();
@@ -322,10 +353,11 @@ const Render = (() => {
     c.fillStyle = f; c.fillRect(60, 470, 40, 105);
     c.save();
     c.shadowColor = K.purple; c.shadowBlur = 8 * scale * dpr;
-    for (let i = 0; i < 4; i++) chevron(c, 80, 376 - i * 36, -Math.PI / 2, 9, '#f1e4ff', 0.75 + i * 0.08, 3.4);
-    chevron(c, 104, 150, -Math.PI * 0.68, 8, '#f1e4ff', 0.95, 3.2);
+    c.shadowColor = 'transparent';
+    for (let i = 0; i < 4; i++) chevron(c, 80, 376 - i * 36, -Math.PI / 2, 9, '#ffffff', 0.85, 3);
+    chevron(c, 104, 150, -Math.PI * 0.68, 8, '#ffffff', 0.9, 3);
     c.restore();
-    bigArrow(c, 82, 528, -Math.PI / 2, K.purpleBright, '#f1e4ff');
+    bigArrow(c, 82, 528, -Math.PI / 2, K.teal, '#ffffff');
     c.restore();
   }
 
@@ -334,8 +366,8 @@ const Render = (() => {
     c.save(); c.translate(x, y); c.rotate(ang);
     const shape = () => { c.beginPath(); c.moveTo(16, 0); c.lineTo(0, -13); c.lineTo(0, -6); c.lineTo(-16, -6); c.lineTo(-16, 6); c.lineTo(0, 6); c.lineTo(0, 13); c.closePath(); };
     c.lineJoin = 'round';
-    c.shadowColor = col; c.shadowBlur = 10 * scale * dpr;
-    shape(); c.fillStyle = col; c.fill();
+    c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 4 * scale * dpr; c.shadowOffsetY = 2 * scale * dpr;
+    shape(); c.fillStyle = col; c.fill(); c.shadowOffsetY = 0;
     c.shadowColor = 'transparent';
     c.strokeStyle = '#05020c'; c.lineWidth = 2.4; c.stroke();
     c.strokeStyle = alpha(hi, 0.9); c.lineWidth = 1; shape(); c.stroke();
@@ -367,8 +399,8 @@ const Render = (() => {
 
   // ---- static playfield (plan space), rendered once per resize ----
   // per-zone accent: STREET cyan, REACTOR magenta, CORE gold/red
-  const ZONE_TUBE = [K.guide, K.neonM, K.gold];
-  const ZONE_COL = [K.teal, K.magenta, K.amber];
+  const ZONE_TUBE = [K.guide, { dark: '#0e2456', mid: '#7fa8ff', hi: '#eef3ff', glow: '#7fa8ff' }, K.gold];
+  const ZONE_COL = [K.teal, '#7fa8ff', K.amber];
   function buildStatic(world, zone) {
     zone = zone || 0;
     const zc = ZONE_COL[zone];
@@ -381,25 +413,22 @@ const Render = (() => {
     // cabinet bezel: beveled frame
     roundRect(c, 3, 3, C.W - 6, C.H - 1, 20);
     const bz = c.createLinearGradient(0, 0, C.W, C.H);
-    bz.addColorStop(0, '#24174a'); bz.addColorStop(0.5, K.bezel); bz.addColorStop(1, '#07040f');
+    bz.addColorStop(0, '#26346e'); bz.addColorStop(0.5, K.bezel); bz.addColorStop(1, '#060a20');
     c.fillStyle = bz; c.fill();
-    c.strokeStyle = alpha(K.purple, 0.45); c.lineWidth = 1.5; c.stroke();
+    c.strokeStyle = alpha(K.teal, 0.5); c.lineWidth = 1.5; c.stroke();
 
     // playfield: deep indigo gradient, cyan and magenta light pools, printed circuit traces,
     // a centre diamond emblem, a dither film so nothing bands, inner shadow at the edges.
     const floor = world.arch.map((p) => [p[0], p[1]]).concat([[470, 800], [60, 800]]);
     const g = c.createLinearGradient(0, 30, 0, 800);
-    g.addColorStop(0, K.fieldTop); g.addColorStop(0.55, '#120a2c'); g.addColorStop(1, K.fieldBot);
+    g.addColorStop(0, K.fieldTop); g.addColorStop(0.55, '#131c55'); g.addColorStop(1, K.fieldBot);
     pathPoly(c, floor, true); c.fillStyle = g; c.fill();
     c.save();
     pathPoly(c, floor, true); c.clip();
     const pool = c.createRadialGradient(240, 300, 10, 240, 300, 300);
     pool.addColorStop(0, alpha(zc, 0.045)); pool.addColorStop(0.5, alpha(zc, 0.02)); pool.addColorStop(1, alpha(zc, 0));
     c.fillStyle = pool; c.fillRect(40, 0, 440, 800);
-    const warm = c.createRadialGradient(240, 640, 10, 240, 640, 260);
-    warm.addColorStop(0, 'rgba(255,47,210,0.03)'); warm.addColorStop(1, 'rgba(255,47,210,0)');
-    c.fillStyle = warm; c.fillRect(40, 300, 440, 500);
-    circuit(c);
+    stars(c);
     ringBase(c);
     c.shadowColor = 'rgba(0,0,0,0.9)'; c.shadowBlur = 26 * scale * dpr;
     c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 22;
@@ -426,13 +455,6 @@ const Render = (() => {
       c.fillStyle = s; c.fillRect(x0 + 2, 600, x1 - x0 - 4, 75);
     }
 
-    // the "racing line": a glowing cyan streak through the table, the ideal ball path
-    c.save();
-    c.lineCap = 'round';
-    const rl = () => { c.beginPath(); c.moveTo(120, 560); c.bezierCurveTo(150, 380, 330, 420, 360, 200); };
-    c.strokeStyle = alpha(K.teal, 0.035); c.lineWidth = 22; rl(); c.stroke();
-    c.strokeStyle = alpha(K.tealBright, 0.16); c.lineWidth = 1.4; rl(); c.stroke();
-    c.restore();
 
     // sling bodies: dark glass blocks with a neon outline and an inner chevron (left amber,
     // right magenta)
@@ -499,17 +521,10 @@ const Render = (() => {
     c.restore();
 
     // labels: bright, heavy, haloed
-    label(c, 'RACING LINE', 210, 122, { size: 9, color: K.textDim, spacing: 2 });
-    label(c, 'DRIFT RAMP', 80, 452, { rot: -Math.PI / 2, size: 8.5, color: K.purpleBright, spacing: 2.4 });
-    label(c, 'RAMP BANK', 130, 256, { size: 6.5, color: K.purpleBright, spacing: 1.2 });
-    label(c, 'WORMHOLE', C.ring.x, C.ring.y + 17, { size: 8.5, weight: 800, color: '#ffffff', spacing: 2, glow: K.teal });
-    label(c, 'CLIPPING POINTS', 128, 484, { size: 8.5, rot: 0.08 });
-    label(c, 'APEX TARGETS', 326, 466, { size: 9, rot: -0.75 });
-    label(c, 'CHICANE', 240, 342, { size: 9, color: K.purpleBright });
-    label(c, 'INSIDE LINE', 134, 612, { size: 7, rot: -Math.PI / 2, spacing: 1, color: K.tealBright });
-    label(c, 'INSIDE LINE', 346, 600, { size: 7, rot: Math.PI / 2, spacing: 1, color: K.magentaBright });
-    label(c, 'LAUNCH', 447.5, 700, { size: 8, rot: -Math.PI / 2, spacing: 2.5, color: K.amber });
-    label(c, 'DRAIN', 240, 792, { size: 7.5, color: alpha(K.textDim, 0.6), spacing: 3 });
+    label(c, 'RACING LINE', 210, 120, { size: 10, weight: 800, color: K.text, spacing: 2, haloW: 2 });
+    label(c, 'WORMHOLE', C.ring.x, C.ring.y + 17, { size: 10, weight: 800, color: '#ffffff', spacing: 1.5, haloW: 2 });
+    label(c, 'CLIPPING POINTS', 124, 486, { size: 10, weight: 800, rot: 0.08, color: K.tealBright, spacing: 1.2, haloW: 2 });
+    label(c, 'APEX TARGETS', 322, 470, { size: 10, weight: 800, rot: -0.75, color: K.tealBright, spacing: 1.2, haloW: 2 });
     return cv;
   }
 
@@ -528,11 +543,11 @@ const Render = (() => {
     c.fillStyle = bw; c.fillRect(0, C.HUD_H, C.W, T_TOP - C.HUD_H + 1);
     const top = C.HUD_H + 6, bot = T_TOP - 8;
     c.save();
-    c.shadowColor = K.purple; c.shadowBlur = 10 * scale * dpr;
-    roundRect(c, 14, top, C.W - 28, bot - top, 14); c.strokeStyle = alpha(K.purple, 0.7); c.lineWidth = 2; c.stroke();
+    c.shadowColor = K.teal; c.shadowBlur = 5 * scale * dpr;
+    roundRect(c, 14, top, C.W - 28, bot - top, 14); c.strokeStyle = alpha(K.teal, 0.55); c.lineWidth = 2; c.stroke();
     c.restore();
     c.save(); roundRect(c, 14, top, C.W - 28, bot - top, 14); c.clip();
-    c.globalAlpha = 0.35; c.translate(0, top - 60); circuit(c);
+    c.translate(0, top - 60); stars(c);
     c.restore();
     // compact sign row; the status strip (missions, locks, jackpot, drift meter) is drawn live
     neonWord(c, 'NEON', CX - 52, top + 13, 22, K.teal, K.tealBright);
@@ -613,7 +628,7 @@ const Render = (() => {
     saucer: 'NEXT: shoot the Drift Gate twice', combo: 'NEXT: chain 5 different shots', jackpot: 'NEXT: collect a multiball jackpot' };
   // Circuit Strip: STREET -> REACTOR -> CORE, then the boss badge. A thin row between the
   // sign and the status plates; completed zones are ticked, the current one pulses.
-  const RED = '#ff3b4e', REDB = '#ffb3bb';
+  const RED = REDC, REDB = REDCB;
   function drawCircuit(c, st, t) {
     const y = C.HUD_H + 37, z = Game.zone(), b = st.boss, cleared = !!(b && b.down);
     const xs = [40, 150, 262], ends = [98, 218, 304], nx = [142, 254, 358];
@@ -782,7 +797,7 @@ const Render = (() => {
   const q = (v) => Math.round(v * 10);
 
   // ---- dynamic pieces ----
-  function glow(c, color, strength) { c.shadowColor = color; c.shadowBlur = 12 * strength * dpr; c.shadowOffsetX = 0; c.shadowOffsetY = 0; }
+  function glow(c, color, strength) { c.shadowColor = color; c.shadowBlur = 7 * strength * dpr; c.shadowOffsetX = 0; c.shadowOffsetY = 0; }
 
   // neon triangle emblem used on the bumper caps
   function triSymbol(c, x, y, r, col, bright) {
@@ -910,8 +925,8 @@ const Render = (() => {
   }
 
   // drop targets carry their own neon colours (blue, pink, green, amber); standups are purple
-  const DROP_COL = [['blue', 'blueBright'], ['pink', 'magentaBright'], ['green', 'greenBright'], ['amber', 'amberBright']];
-  const LANE_COL = [['green', 'greenBright'], ['teal', 'tealBright'], ['magenta', 'magentaBright'], ['amber', 'amberBright']];
+  const DROP_COL = [['red', 'redBright'], ['red', 'redBright'], ['red', 'redBright'], ['red', 'redBright']];
+  const LANE_COL = [['teal', 'tealBright'], ['teal', 'tealBright'], ['teal', 'tealBright'], ['teal', 'tealBright']];
   function drawTargets(c, st, t) {
     st.world.drops.forEach((d) => {
       const col = K[DROP_COL[d.idx % 4][0]], colB = K[DROP_COL[d.idx % 4][1]];
@@ -936,13 +951,12 @@ const Render = (() => {
           c.restore();
         }
       }
-      label(c, String(d.idx + 1), d.x + Math.sin(d.ang) * 16, d.y - Math.cos(d.ang) * 16 - (d.down ? 0 : HT.drop * HK), { size: 8, color: d.down ? colB : K.textDim, spacing: 0 });
     });
     st.world.standups.forEach((s) => {
       c.save();
       const on = s.lit || s.flash > 0;
       if (on) glow(c, K.amberBright, s.lit ? 0.7 : s.flash);
-      drawBlock(c, s, C.standupHalf, 11, on ? ['#ffe2a8', '#c77d1e'] : [mix(K.purple, '#0a0618', 0.35), mix(K.purple, '#0a0618', 0.75)], on ? '#fff1d6' : K.purpleBright, 'rgba(255,255,255,0.8)', HT.standup, on ? K.amber : K.purple);
+      drawBlock(c, s, C.standupHalf, 11, on ? ['#ffe2a8', '#c77d1e'] : [mix(RED, '#0a0618', 0.25), mix(RED, '#0a0618', 0.7)], on ? '#fff1d6' : REDB, 'rgba(255,255,255,0.8)', HT.standup, on ? K.amber : RED);
       c.restore();
       if (st.boss && st.boss.active) {
         // weak points: the Apex standups are the Core's damage path
@@ -959,8 +973,8 @@ const Render = (() => {
     st.world.bank.forEach((b) => {
       const on = b.lit || b.flash > 0;
       c.save();
-      if (on) glow(c, K.magentaBright, b.lit ? 0.8 : b.flash);
-      drawBlock(c, b, C.bankHalf, 9, on ? ['#ffd8f6', K.magenta] : [mix(K.purple, '#0a0618', 0.3), mix(K.purple, '#0a0618', 0.72)], on ? '#fff0fb' : K.purpleBright, 'rgba(255,255,255,0.85)', HT.drop, on ? K.magenta : K.purple);
+      if (on) glow(c, K.amber, b.lit ? 0.8 : b.flash);
+      drawBlock(c, b, C.bankHalf, 9, on ? ['#ffe2a8', '#c77d1e'] : [mix(RED, '#0a0618', 0.25), mix(RED, '#0a0618', 0.7)], on ? '#fff1d6' : REDB, 'rgba(255,255,255,0.85)', HT.drop, on ? K.amber : RED);
       c.restore();
     });
     for (const l of st.world.lanes) {
@@ -1062,7 +1076,7 @@ const Render = (() => {
     c.restore();
     if (missionId(st) === 'saucer' && !jack && !lit) { shootRing(c, s.x, s.y, s.r + 8, t); shootRing(c, s.x, s.y, s.r + 15, t + 0.5); }
     const boss = drawCore(c, st, s, t);
-    label(c, boss || (jack ? 'JACKPOT' : lit ? 'MULTIBALL' : 'DRIFT GATE'), s.x + 4, s.y - 31, { size: jack || lit ? 10 : 9, weight: 800, color: jack ? K.tealBright : lit ? '#ffffff' : K.magentaBright });
+    label(c, boss || (jack ? 'JACKPOT' : lit ? 'MULTIBALL' : 'DRIFT GATE'), s.x + 4, s.y - 31, { size: 10, weight: 800, color: jack ? K.amberBright : lit ? '#ffffff' : K.tealBright, haloW: 2 });
   }
 
   // Elevated glass ramp: it rises from the mouth, peaks round the far turn and comes back down
@@ -1097,8 +1111,7 @@ const Render = (() => {
       if (M[i][2] > top || M[i][2] < 1.5 || i % 7) continue;
       const a = mid[i], b = mid[i - 1];
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const run = ((k - t * 8) % 7 + 7) % 7;
-      chevron(c, a[0], a[1], ang, 8, st.rampLit || riding ? '#fff1d6' : '#ffe0fa', run < 1.2 ? 1 : 0.6, 3.2);
+      chevron(c, a[0], a[1], ang, 8, '#ffffff', 0.85, 3);
       k++;
     }
   }
@@ -1113,7 +1126,7 @@ const Render = (() => {
     c.save();
     c.filter = 'blur(' + (3 * scale * dpr).toFixed(1) + 'px)';
     pathPoly(c, W.railA.map(drop).concat(W.railB.map(drop).reverse()), true);
-    c.fillStyle = 'rgba(0,0,0,0.38)'; c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fill();
     c.restore();
     // support posts where the ramp is high
     for (let i = 4; i < M.length; i += 9) {
@@ -1128,21 +1141,20 @@ const Render = (() => {
     // the glass deck
     c.save();
     pathPoly(c, A.concat(B.slice().reverse()), true);
-    c.fillStyle = 'rgba(16,4,24,0.75)'; c.fill();
-    c.fillStyle = alpha(lit ? K.amber : K.magenta, riding ? 0.42 : 0.32); c.fill();
+    c.fillStyle = lit ? '#30449e' : riding ? '#2a3a8c' : '#24327e'; c.fill();
     // glass sheen across the deck
     c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 3; c.lineCap = 'round'; pathPoly(c, A.map((p, i) => [(p[0] * 2 + B[i][0]) / 3, (p[1] * 2 + B[i][1]) / 3])); c.stroke();
     c.restore();
     if (riding) {
       c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-      glow(c, lit ? K.amberBright : K.tealBright, 1.2);
-      c.strokeStyle = alpha(lit ? K.amberBright : K.tealBright, 0.35); c.lineWidth = 10;
+      glow(c, K.amberBright, 0.6);
+      c.strokeStyle = alpha(K.amberBright, 0.22); c.lineWidth = 10;
       pathPoly(c, mid); c.stroke();
       c.restore();
     }
-    tube(c, A, 4.5, lit ? K.gold : K.neonM, HT.rampRail);
-    tube(c, B, 4.5, lit ? K.gold : K.neonM, HT.rampRail);
-    label(c, 'POWER SLIDE RAMP', 404, 370 - rampH(rampU(404, 370)) * HK, { rot: -Math.PI / 2 + 0.03, size: 8.5, color: lit ? K.amberBright : K.magentaBright, spacing: 1.8 });
+    tube(c, A, 2.6, FLAT_AMB, HT.rampRail);
+    tube(c, B, 2.6, FLAT_AMB, HT.rampRail);
+    label(c, 'POWER SLIDE RAMP', 404, 370 - rampH(rampU(404, 370)) * HK, { rot: -Math.PI / 2 + 0.03, size: 10, weight: 800, color: lit ? '#ffffff' : K.amberBright, spacing: 1.6, haloW: 2 });
   }
 
   // Orbit channel lights up while a ball is travelling it.
@@ -1161,15 +1173,14 @@ const Render = (() => {
       c.restore();
       c.strokeStyle = alpha(K.magentaBright, 0.8); c.lineWidth = 1.2; c.beginPath(); c.arc(80, y, 8, 0, TAU); c.stroke();
     }
-    label(c, 'LOCK', 80, 270, { size: 7.5, weight: 800, color: K.magentaBright, spacing: 1.5 });
   }
 
   function drawOrbitLight(c, st) {
     const inOrbit = st.balls.some((b) => !b.held && b.layer === 0 && b.x < 100 && b.y < 400 && b.y > 120);
     if (!inOrbit) return;
     c.save(); c.lineCap = 'round';
-    glow(c, K.purple, 1.2);
-    c.strokeStyle = alpha(K.purpleBright, 0.35); c.lineWidth = 14;
+    glow(c, K.teal, 0.8);
+    c.strokeStyle = alpha(K.tealBright, 0.3); c.lineWidth = 14;
     c.beginPath(); c.moveTo(80, 395); c.lineTo(80, 240); c.bezierCurveTo(80, 170, 100, 128, 140, 95); c.stroke();
     c.restore();
   }
@@ -1191,15 +1202,11 @@ const Render = (() => {
   function drawInserts(c, st, t) {
     // multiplier inserts sit on the apron below the Wormhole Ring
     for (let i = 2; i <= 5; i++) insertLamp(c, 240 + (i - 3.5) * 26, 626, 9, st.mult >= i, 'x' + i, 7.5);
-    label(c, 'MULTIPLIER', 240, 610, { size: 6.5, color: K.textDim, spacing: 2 });
-    label(c, 'BONUS x' + st.bonusX, 240, 644, { size: 7.5, color: st.bonusX > 1 ? K.amberBright : K.textDim });
     const save = st.ballSaveT > 0 && st.mode === 'play';
     insertLamp(c, 240, 742, 12, save && Math.sin(t * 8) > -0.3, 'SAVE', 6.5);
-    if (st.multiball) label(c, 'MULTIBALL', 240, 659, { size: 9, color: K.amberBright, spacing: 3, glow: K.amber });
-    else if (missionId(st) === 'combo') {
+    if (!st.multiball && missionId(st) === 'combo') {
       // COMBO RUN: the live chain as five links
       const live = st.time - st.lastHitT < C.scoring.comboWindow ? st.combo : 0;
-      label(c, 'COMBO CHAIN', 240, 654, { size: 7.5, weight: 800, color: K.amberBright, spacing: 2 });
       for (let i = 0; i < 5; i++) {
         const x = 204 + i * 18, on = i < live;
         c.save(); if (on) glow(c, K.amber, 0.9);
@@ -1247,7 +1254,7 @@ const Render = (() => {
     const tip = Table.flipperTip(f);
     const a = Math.atan2(tip[1] - f.y, tip[0] - f.x);
     const rb = C.flipper.rBase, rt = C.flipper.rTip, L = f.len;
-    const tone = side === 'left' ? ['#e6fdff', K.teal, '#05556e'] : ['#ffe6fb', K.magenta, '#6e0a5e'];
+    const tone = ['#eafaff', K.teal, '#05556e'];
     const shape = () => {
       c.beginPath();
       c.arc(0, 0, rb, Math.PI / 2, Math.PI * 1.5);
@@ -1317,65 +1324,12 @@ const Render = (() => {
     c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
     for (let i = 1; i < m; i++) {
       const k = i / (m - 1);
-      const col = k < 0.5 ? mix(K.magenta, K.purple, k * 2) : mix(K.purple, K.teal, (k - 0.5) * 2);
-      c.strokeStyle = col.replace('rgb(', 'rgba(').replace(')', ',' + (a * 0.3 * k).toFixed(3) + ')');
-      c.lineWidth = C.physics.ballR * 3.3 * k;
+      c.strokeStyle = alpha(K.teal, a * 0.5 * k);
+      c.lineWidth = C.physics.ballR * 2.3 * k;
       c.beginPath(); c.moveTo(pts[i - 1][0], pts[i - 1][1]); c.lineTo(pts[i][0], pts[i][1]); c.stroke();
-      c.strokeStyle = 'rgba(255,255,255,' + (a * 0.3 * k * k).toFixed(3) + ')';
-      c.lineWidth = C.physics.ballR * 1.05 * k;
+      c.strokeStyle = 'rgba(255,255,255,' + (a * 0.75 * k * k).toFixed(3) + ')';
+      c.lineWidth = C.physics.ballR * 1.1 * k;
       c.stroke();
-    }
-    c.restore();
-  }
-
-  // Lightning for fast balls: jagged bolts along the recent path, re-rolled 30x a second so they
-  // crackle, longer and brighter the faster the ball goes. Teal glow, white-amber core.
-  function drawLightning(c, pts, speed, t, seed) {
-    const power = Math.min(1, (speed - 520) / 700);
-    if (power <= 0 || pts.length < 2) return;
-    const use = Math.max(2, Math.round(2 + power * (pts.length - 2)));
-    const path = pts.slice(pts.length - use);
-    const tick = Math.floor(t * 30) + seed * 17;
-    const bolts = power > 0.6 ? 2 : 1;
-    c.save();
-    c.lineCap = 'round'; c.lineJoin = 'round';
-    c.globalCompositeOperation = 'lighter';
-    for (let bolt = 0; bolt < bolts; bolt++) {
-      const zig = [];
-      for (let i = 0; i < path.length - 1; i++) {
-        const [x0, y0] = path[i], [x1, y1] = path[i + 1];
-        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len, ny = dx / len;
-        const steps = Math.max(1, Math.round(len / 9));
-        for (let s = 0; s < steps; s++) {
-          const u = s / steps, k = (i + u) / (path.length - 1);
-          const amp = (2.2 + 4.6 * power) * (1 - k * 0.6);
-          const j = (noise(i * 7 + s + bolt * 31, tick) - 0.5) * 2 * amp;
-          zig.push([x0 + dx * u + nx * j, y0 + dy * u + ny * j, k]);
-        }
-      }
-      const head = path[path.length - 1];
-      zig.push([head[0], head[1], 1]);
-      // outer glow, then hot core; tail fades
-      for (const [w, col, al] of [[7 + 4 * power, K.teal, 0.22], [3.2, K.tealBright, 0.6], [1.4, '#ffffff', 0.95]]) {
-        c.lineWidth = w * 1.5;
-        const z0 = zig[0], z1 = zig[zig.length - 1];
-        const lg = c.createLinearGradient(z0[0], z0[1], z1[0], z1[1]);
-        lg.addColorStop(0, alpha(col, al * power * 0.25)); lg.addColorStop(1, alpha(col, al * power));
-        c.strokeStyle = lg;
-        c.beginPath(); c.moveTo(z0[0], z0[1]);
-        for (let i = 1; i < zig.length; i++) c.lineTo(zig[i][0], zig[i][1]);
-        c.stroke();
-      }
-      // a short fork branching off the bolt
-      if (zig.length > 4) {
-        const m = zig[Math.floor(zig.length * (0.3 + 0.4 * noise(bolt, tick)))];
-        const ang = noise(bolt + 5, tick) * TAU, fl = 6 + 10 * power;
-        c.strokeStyle = alpha(K.magentaBright, 0.8 * power); c.lineWidth = 1.3;
-        c.beginPath(); c.moveTo(m[0], m[1]);
-        c.lineTo(m[0] + Math.cos(ang) * fl * 0.5 + 3, m[1] + Math.sin(ang) * fl * 0.5 - 2);
-        c.lineTo(m[0] + Math.cos(ang) * fl, m[1] + Math.sin(ang) * fl); c.stroke();
-      }
     }
     c.restore();
   }
@@ -1388,12 +1342,10 @@ const Render = (() => {
     const lift = ballLift(b.x, b.y, b.layer);
     if (!b.held) {
       const pts = recordHistory(b).map((p) => [p[0], p[1] - (b.layer === 1 ? ballLift(p[0], p[1], 1) : lift)]);
-      drawTrail(c, pts, speed);
-      // at DRIFT MAX every moving ball crackles, however slow
-      drawLightning(c, pts, Game.state.driftT > 0 ? Math.max(speed, 1000) : speed, t, idx);
+      drawTrail(c, pts.slice(-6), speed);
     }
-    const R = C.physics.ballR;
-    const floorLift = b.layer === 1 ? lift - R * HK : 0;
+    const R = C.physics.ballR * 1.25;   // drawn 25% larger than its collision radius: never missed
+    const floorLift = b.layer === 1 ? lift - C.physics.ballR * HK : 0;
     const k = 1 / ratio(b.y);
     // contact shadow on whatever the ball rests on, cast down-right by the top-left light
     c.save();
@@ -1411,16 +1363,16 @@ const Render = (() => {
     c.scale(1, k);
     // chrome: bright top-left, dark rim, rim light from the teal floor
     const g = c.createRadialGradient(-R * 0.35, -R * 0.4, R * 0.1, 0, 0, R);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, '#dfe7ef'); g.addColorStop(0.75, '#7d8b9a'); g.addColorStop(1, '#2b3541');
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, '#f1f5fb'); g.addColorStop(0.8, '#a6b3c4'); g.addColorStop(1, '#3a4556');
     c.fillStyle = g;
     c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
     c.strokeStyle = 'rgba(8,4,20,0.9)'; c.lineWidth = 1.3; c.beginPath(); c.arc(0, 0, R + 0.4, 0, TAU); c.stroke();
     // bright outer halo ring: the ball reads first in any still
     c.save();
-    c.shadowColor = '#ffffff'; c.shadowBlur = 10 * scale * dpr;
-    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.6; c.beginPath(); c.arc(0, 0, R + 2.6, 0, TAU); c.stroke();
+    c.shadowColor = '#ffffff'; c.shadowBlur = 5 * scale * dpr;
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.4; c.beginPath(); c.arc(0, 0, R + 2.2, 0, TAU); c.stroke();
     c.restore();
-    c.strokeStyle = alpha(K.magentaBright, 0.6); c.lineWidth = 1.2;
+    c.strokeStyle = alpha(K.tealBright, 0.55); c.lineWidth = 1.2;
     c.beginPath(); c.arc(0, 0, R - 0.6, Math.PI * 0.15, Math.PI * 0.85); c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.95)';
     c.beginPath(); c.ellipse(-R * 0.35, -R * 0.42, R * 0.28, R * 0.18, -0.6, 0, TAU); c.fill();
@@ -1635,7 +1587,7 @@ const Render = (() => {
     cachedRegion(f, 'bumpers', W.bumpers.map((b) => q(b.flash)).join(','), 100, 160, 380, 380, (x) => drawBumpers(x, st, t));
     st.balls.forEach((b, i) => { if (b.layer === 0 && !behind(b)) drawBall(f, b, t, i); });
     drawRamp(f, st, t);
-    bigArrow(f, C.ramp.mouthX[0] + 14, C.ramp.mouthY + 26, -1.15, K.magentaBright, '#ffe0fa');
+    bigArrow(f, C.ramp.mouthX[0] + 14, C.ramp.mouthY + 26, -1.15, K.amber, '#ffffff');
     st.balls.forEach((b, i) => { if (b.layer === 1) drawBall(f, b, t, i); });
     Particles.draw(f, K);
     f.restore();
