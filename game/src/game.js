@@ -30,7 +30,7 @@ const Game = (() => {
       banner: null, floaters: [], endBonus: null, overT: 0, ballTime: 0,
       mission: 0, missionProg: 0, missionsDone: 0, level: 1, overdriveT: 0,
       lockLit: false, locks: 0, jackpotValue: JS.base, jackpots: 0, bestCombo: 0,
-      drift: 0, driftT: 0, entry: null, rank: -1, board: Storage.board().map((e) => ({ n: e.n, s: e.s })),
+      drift: 0, driftT: 0, boss: null, breaches: 0, entry: null, rank: -1, board: Storage.board().map((e) => ({ n: e.n, s: e.s })),
     };
     return st;
   }
@@ -39,7 +39,39 @@ const Game = (() => {
   // multiball (white).
   function banner(text, sub, dur, tone) { st.banner = { text, sub: sub || '', t: dur || 2.2, max: dur || 2.2, tone: tone || 'mission' }; }
 
-  function boost() { return (st.overdriveT > 0 ? C.overdrive.boost : 1) * (st.driftT > 0 ? DR.boost : 1); }
+  function boost() {
+    const core = st.boss && st.boss.active && st.boss.phase === 2 ? C.boss.phase2Boost : 1;
+    return (st.overdriveT > 0 ? C.overdrive.boost : 1) * (st.driftT > 0 ? DR.boost : 1) * core;
+  }
+
+  // Circuit zone (0 STREET, 1 REACTOR, 2 CORE) from missions completed in this ladder.
+  function zone() {
+    if (st.overdriveT > 0 || (st.boss && (st.boss.active || st.boss.down))) return 2;
+    const done = Math.min(st.mission, C.missions.length), f = C.circuit.from;
+    return done >= f[2] ? 2 : done >= f[1] ? 1 : 0;
+  }
+
+  // ---- Boss Core: a state layer over the Drift Gate during NEON OVERDRIVE ----
+  function bossHit(ref) {
+    const b = st.boss;
+    if (!b || !b.active || b.down) return;
+    b.hp--; b.flash = 1;
+    const s = st.world.saucer;
+    if (b.hp <= 0) {
+      b.hp = 0; b.down = true; b.active = false; st.breaches++;
+      award(C.boss.breach, s.x, s.y - 20, 'CORE BREACH');
+      banner('CORE BREACH', 'the Core is down · Drift Circuit cleared', 3, 'multiball');
+      fx.sound('jackpot'); fx.burst(s.x, s.y, 'amber', 60); fx.shake(9);
+    } else {
+      award(C.boss.hit, ref.x, ref.y - 24, 'CORE HIT');
+      if (b.hp <= C.boss.phase2At && b.phase === 1) {
+        b.phase = 2;
+        banner('CORE PHASE 2', 'weak points exposed · ' + C.boss.phase2Boost + 'x scoring', 2.4, 'lock');
+        fx.shake(5);
+      } else banner('CORE HIT', b.hp + ' to breach', 1.6, 'lock');
+      fx.sound('lit'); fx.burst(s.x, s.y, 'teal', 24);
+    }
+  }
 
   // ---- mission ladder ----
   function missionEvent(id, value) {
@@ -57,6 +89,7 @@ const Game = (() => {
 
   function startOverdrive() {
     st.overdriveT = C.overdrive.time;
+    st.boss = { active: true, hp: C.boss.hp, phase: 1, flash: 0, down: false };
     st.jackpotLit = true; st.rampLit = true;
     for (const l of st.world.lanes) l.lit = true;
     banner('NEON OVERDRIVE', C.overdrive.time + 's · 2x scoring · all shots lit', 3, 'multiball');
@@ -232,6 +265,7 @@ const Game = (() => {
       }
       case 'standup': {
         r.flash = 1; stats.standup++; st.targetHits++;
+        if (st.overdriveT > 0 && st.boss && st.boss.active) bossHit(r);
         award(S.standup, r.x - 20, r.y, '', 'standup');
         fx.sound('target'); fx.burst(r.x, r.y, 'amber', 8); fx.hitStop(4);
         if (!r.lit) {
@@ -453,6 +487,7 @@ const Game = (() => {
     st.time += dt;
     if (st.banner && (st.banner.t -= dt) <= 0) st.banner = null;
     for (const f of st.floaters) { f.t -= dt; f.y -= 22 * dt; }
+    if (st.boss && st.boss.flash > 0) st.boss.flash = Math.max(0, st.boss.flash - dt * 3);
     st.floaters = st.floaters.filter((f) => f.t > 0);
     for (const o of [...st.world.bumpers, ...st.world.slings, ...st.world.drops, ...st.world.standups, ...st.world.lanes, st.world.saucer]) if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3);
 
@@ -470,6 +505,7 @@ const Game = (() => {
     if (st.driftT > 0) { st.driftT -= dt; st.drift = Math.max(0, st.driftT / DR.time); if (st.driftT <= 0) loseDrift(); }
     if (st.overdriveT > 0 && (st.overdriveT -= dt) <= 0) {
       st.overdriveT = 0; st.mission = 0; st.missionProg = 0; st.level++;
+      st.boss = null;   // a new ladder: the Core re-arms with the next Overdrive
       banner('OVERDRIVE COMPLETE', 'missions restart · level ' + st.level, 2.6, 'mission');
     }
     if (st.plunger.charging) st.plunger.charge = Math.min(1, st.plunger.charge + dt / PL.chargeTime);
@@ -550,7 +586,7 @@ const Game = (() => {
 
   return {
     fx, stats, snapshotStats, fresh, start, update, launch, setFlipper, setPlunger, nudge, award, banner, floater,
-    startMultiball, laneBall, serveBall, startOverdrive, missionEvent, addDrift, restart,
+    startMultiball, laneBall, serveBall, startOverdrive, bossHit, zone, hit: onHit, missionEvent, addDrift, restart,
     entryStep, entryType, entryNext, entryBack, ABC,
     get state() { return st; },
     togglePause() { if (st && st.mode === 'play') st.paused = !st.paused; },

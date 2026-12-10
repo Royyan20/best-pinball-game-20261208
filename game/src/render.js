@@ -19,7 +19,7 @@ const Render = (() => {
   const T_TOP = C.HUD_H + (1 - PF) * C.H, T_BOT = C.HUD_H + C.H;
   // heights of raised parts, in table units
   const HT = { rail: 16, guide: 14, post: 14, bumper: 20, sling: 12, drop: 12, standup: 14, flipper: 10, gate: 6, ramp: 26, rampRail: 7 };
-  let canvas, ctx, staticLayer = null, backLayer = null, field = null, fctx = null, noiseTile = null;
+  let canvas, ctx, staticZone = 0, staticLayer = null, backLayer = null, field = null, fctx = null, noiseTile = null;
   let scale = 1, dpr = 1, shake = 0;
   // Render-side position history per ball (longer than the game's trail) for trails/lightning.
   const history = new WeakMap();
@@ -282,7 +282,12 @@ const Render = (() => {
   }
 
   // ---- static playfield (plan space), rendered once per resize ----
-  function buildStatic(world) {
+  // per-zone accent: STREET cyan, REACTOR magenta, CORE gold/red
+  const ZONE_TUBE = [K.guide, K.neonM, K.gold];
+  const ZONE_COL = [K.teal, K.magenta, K.amber];
+  function buildStatic(world, zone) {
+    zone = zone || 0;
+    const zc = ZONE_COL[zone];
     const cv = document.createElement('canvas');
     cv.width = field.width; cv.height = field.height;
     const c = cv.getContext('2d');
@@ -305,7 +310,7 @@ const Render = (() => {
     c.save();
     pathPoly(c, floor, true); c.clip();
     const pool = c.createRadialGradient(240, 300, 10, 240, 300, 300);
-    pool.addColorStop(0, 'rgba(34,224,255,0.07)'); pool.addColorStop(0.5, 'rgba(34,224,255,0.03)'); pool.addColorStop(1, 'rgba(34,224,255,0)');
+    pool.addColorStop(0, alpha(zc, 0.08)); pool.addColorStop(0.5, alpha(zc, 0.035)); pool.addColorStop(1, alpha(zc, 0));
     c.fillStyle = pool; c.fillRect(40, 0, 440, 800);
     const warm = c.createRadialGradient(240, 640, 10, 240, 640, 260);
     warm.addColorStop(0, 'rgba(255,47,210,0.06)'); warm.addColorStop(1, 'rgba(255,47,210,0)');
@@ -387,10 +392,12 @@ const Render = (() => {
 
     // rails: neon tubes on the exact smoothed polylines the physics collides with.
     // magenta = outer walls and right guide, cyan = left guide and orbit, purple = plunger lane.
-    const toneOf = [K.neonM, K.neonM, K.guide, K.neonM, K.guide, K.neonP, K.neonP];
-    floorSpill(c, world.arch, K.magenta, 16, 0.22);
+    // the outer arch and walls carry the circuit zone's accent
+    const zt = ZONE_TUBE[zone];
+    const toneOf = [zt, zt, K.guide, K.neonM, K.guide, K.neonP, K.neonP];
+    floorSpill(c, world.arch, zt.glow, 16, 0.22);
     world.wallPaths.forEach((w, i) => floorSpill(c, w, toneOf[i].glow, 14, 0.18));
-    tube(c, world.arch, 4.5, K.neonM, HT.rail);
+    tube(c, world.arch, 4.5, zt, HT.rail);
     world.wallPaths.forEach((w, i) => {
       const guide = i >= 2 && i <= 4;
       tube(c, w, guide ? 4.5 : 4, toneOf[i], guide ? HT.guide : HT.rail);
@@ -454,14 +461,14 @@ const Render = (() => {
     c.globalAlpha = 0.7; c.translate(0, top - 60); circuit(c);
     c.restore();
     // compact sign row; the status strip (missions, locks, jackpot, drift meter) is drawn live
-    neonWord(c, 'NEON', CX - 62, top + 20, 28, K.teal, K.tealBright);
-    neonWord(c, 'DRIFT', CX + 62, top + 20, 28, K.magenta, K.magentaBright);
+    neonWord(c, 'NEON', CX - 52, top + 13, 22, K.teal, K.tealBright);
+    neonWord(c, 'DRIFT', CX + 52, top + 13, 22, K.magenta, K.magentaBright);
     c.save();
     c.shadowColor = K.amber; c.shadowBlur = 10 * scale * dpr;
     c.strokeStyle = K.amberBright; c.lineWidth = 2; c.lineJoin = 'round'; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(CX - 8, top + 10); c.lineTo(CX + 4, top + 19); c.lineTo(CX - 4, top + 21); c.lineTo(CX + 8, top + 31); c.stroke();
-    c.beginPath(); c.moveTo(32, top + 21); c.lineTo(84, top + 18); c.lineTo(78, top + 22); c.lineTo(112, top + 19); c.stroke();
-    c.beginPath(); c.moveTo(448, top + 19); c.lineTo(396, top + 22); c.lineTo(402, top + 18); c.lineTo(368, top + 21); c.stroke();
+    c.beginPath(); c.moveTo(CX - 6, top + 5); c.lineTo(CX + 3, top + 12); c.lineTo(CX - 3, top + 14); c.lineTo(CX + 6, top + 22); c.stroke();
+    c.beginPath(); c.moveTo(40, top + 14); c.lineTo(100, top + 11); c.lineTo(94, top + 15); c.lineTo(136, top + 12); c.stroke();
+    c.beginPath(); c.moveTo(440, top + 12); c.lineTo(380, top + 15); c.lineTo(386, top + 11); c.lineTo(344, top + 14); c.stroke();
     c.restore();
     // inner side walls: faces of the cabinet sides seen past the receding table edges
     const lw = c.createLinearGradient(0, 0, tl[0], 0);
@@ -488,7 +495,8 @@ const Render = (() => {
   const chromeCache = new Map();
   function drawChrome(c, st) {
     const od = st.overdriveT > 0, mb = st.multiball, m = st.mult > 1;
-    const key = (od ? 'o' : '-') + (mb ? 'm' : '-') + (m ? 'x' : '-') + canvas.width;
+    const zone = Game.zone();
+    const key = (od ? 'o' : '-') + (mb ? 'm' : '-') + (m ? 'x' : '-') + zone + canvas.width;
     let cv = chromeCache.get(key);
     if (!cv) {
       cv = document.createElement('canvas');
@@ -500,6 +508,11 @@ const Render = (() => {
       x.fillStyle = g; x.fillRect(0, 0, C.W, C.HUD_H);
       plate(x, 12, 8, 166, 62, 10, alpha(K.teal, 0.85));
       plate(x, 314, 8, 154, 62, 10, alpha(K.magenta, 0.85));
+      x.save();
+      x.shadowColor = ZONE_COL[zone]; x.shadowBlur = 12 * scale * dpr;
+      roundRect(x, 14, C.HUD_H + 6, C.W - 28, T_TOP - 14 - C.HUD_H, 14);
+      x.strokeStyle = alpha(ZONE_COL[zone], 0.85); x.lineWidth = 2; x.stroke();
+      x.restore();
       x.save();
       roundRect(x, 200, 22, 80, 30, 15); x.fillStyle = 'rgba(10,6,24,0.9)'; x.fill();
       x.shadowColor = K.amber; x.shadowBlur = (m ? 12 : 4) * scale * dpr;
@@ -521,16 +534,84 @@ const Render = (() => {
 
   // Backbox status strip. Systems are colour-coded: missions amber, locks magenta, jackpot
   // cyan, multiball white; the Drift Meter runs cyan to magenta.
-  const SY0 = C.HUD_H + 42, SH = 62;   // status strip: just under the sign, above the meter
+  const SY0 = C.HUD_H + 46, SH = 58;   // status strip: just under the sign, above the meter
   const OBJECTIVE = { lane: 'NEXT: light the 4 Racing Line lanes', drop: 'NEXT: knock down the Clipping Points',
     saucer: 'NEXT: shoot the Drift Gate twice', combo: 'NEXT: chain 5 different shots', jackpot: 'NEXT: collect a multiball jackpot' };
+  // Circuit Strip: STREET -> REACTOR -> CORE, then the boss badge. A thin row between the
+  // sign and the status plates; completed zones are ticked, the current one pulses.
+  const RED = '#ff3b4e', REDB = '#ffb3bb';
+  function drawCircuit(c, st, t) {
+    const y = C.HUD_H + 37, z = Game.zone(), b = st.boss, cleared = !!(b && b.down);
+    const xs = [40, 150, 262], ends = [98, 218, 304], nx = [142, 254, 358];
+    C.circuit.zones.forEach((name, i) => {
+      const done = i < z || cleared, cur = i === z && !cleared, col = ZONE_COL[i];
+      const p = 0.5 + 0.5 * Math.sin(t * 5);
+      c.save();
+      if (done || cur) glow(c, col, cur ? 0.6 + 0.8 * p : 0.7);
+      c.beginPath(); c.arc(xs[i], y, cur ? 5.5 + p : 5.5, 0, TAU);
+      c.fillStyle = done ? col : cur ? alpha(col, 0.35 + 0.3 * p) : 'rgba(255,255,255,0.06)'; c.fill();
+      c.restore();
+      c.strokeStyle = alpha(col, done || cur ? 0.95 : 0.4); c.lineWidth = 1.2;
+      c.beginPath(); c.arc(xs[i], y, 5.5, 0, TAU); c.stroke();
+      if (done) {
+        c.strokeStyle = '#0a0618'; c.lineWidth = 1.8; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(xs[i] - 2.6, y + 0.2); c.lineTo(xs[i] - 0.6, y + 2.2); c.lineTo(xs[i] + 2.8, y - 2.2); c.stroke();
+      }
+      label(c, name, xs[i] + 10, y + 0.5, { align: 'left', size: 8, weight: 800, color: done || cur ? col : alpha(col, 0.45), spacing: 1.5 });
+      c.strokeStyle = alpha(col, done ? 0.8 : 0.22); c.lineWidth = 1.2;
+      c.setLineDash(done ? [] : [3, 3]); c.beginPath(); c.moveTo(ends[i], y); c.lineTo(nx[i], y); c.stroke(); c.setLineDash([]);
+    });
+    // boss badge
+    const active = b && b.active, bx = 404;
+    c.save();
+    roundRect(c, bx - 44, y - 8, 88, 16, 8); c.fillStyle = 'rgba(10,6,24,0.92)'; c.fill();
+    const bc = cleared ? K.amber : active ? (b.phase === 2 ? RED : K.amber) : K.purple;
+    if (active || cleared) glow(c, bc, active && b.phase === 2 ? 0.8 + 0.6 * Math.sin(t * 9) : 0.9);
+    c.strokeStyle = alpha(bc, active || cleared ? 0.95 : 0.5); c.lineWidth = 1.2; c.stroke();
+    c.restore();
+    if (active) {
+      label(c, 'BOSS', bx - 22, y + 0.5, { size: 8, weight: 800, color: b.phase === 2 ? REDB : K.amberBright, spacing: 1.5 });
+      for (let i = 0; i < C.boss.hp; i++) {
+        c.fillStyle = i < b.hp ? (b.phase === 2 ? RED : K.amber) : 'rgba(255,255,255,0.1)';
+        roundRect(c, bx + 2 + i * 12, y - 3.5, 10, 7, 2); c.fill();
+      }
+    } else label(c, cleared ? 'BREACHED' : 'CORE LOCKED', bx, y + 0.5, { size: 7.5, weight: 800, color: cleared ? K.amberBright : alpha(K.purpleBright, 0.75), spacing: 1.2 });
+  }
+
+  // Boss HP bar across the far end of the table while the Core is up (or just breached)
+  function drawBossBar(c, st, t) {
+    const b = st.boss;
+    if (!b || !(b.active || b.down) || st.mode === 'over' || st.mode === 'attract') return;
+    const y = T_TOP + 6, x0 = 128, w = 224, p2 = b.phase === 2 && b.active;
+    c.save();
+    roundRect(c, x0, y, w, 22, 11); c.fillStyle = 'rgba(8,3,16,0.88)'; c.fill();
+    glow(c, b.down ? K.amber : p2 ? RED : K.amber, p2 ? 0.9 + 0.6 * Math.sin(t * 9) + (b.flash || 0) : 0.8 + (b.flash || 0));
+    c.strokeStyle = b.down ? K.amberBright : p2 ? RED : K.amber; c.lineWidth = 1.6; c.stroke();
+    c.restore();
+    label(c, 'BOSS CORE', x0 + 14, y + 11.5, { align: 'left', size: 8.5, weight: 800, color: p2 ? REDB : K.amberBright, spacing: 1.5 });
+    if (b.down) {
+      label(c, 'BREACHED', x0 + w - 14, y + 11.5, { align: 'right', size: 9, weight: 800, color: '#ffffff', spacing: 2, glow: K.amber });
+      return;
+    }
+    for (let i = 0; i < C.boss.hp; i++) {
+      const on = i < b.hp, x = x0 + 84 + i * 26;
+      c.save(); if (on) glow(c, p2 ? RED : K.amber, 0.9);
+      roundRect(c, x, y + 6, 22, 10, 3);
+      c.fillStyle = on ? (b.flash > 0.3 ? '#ffffff' : p2 ? RED : K.amber) : 'rgba(255,255,255,0.08)'; c.fill();
+      c.restore();
+    }
+    label(c, p2 ? 'PHASE 2' : 'PHASE 1', x0 + w - 12, y + 11.5, { align: 'right', size: 8, weight: 800, color: p2 ? '#ffffff' : K.amberBright, spacing: 1 });
+  }
+
   function drawStatus(c, st, t) {
+    drawCircuit(c, st, t);
     const y0 = SY0;
     // missions (amber)
     const M = C.missions, od = st.overdriveT > 0;
     if (od) {
       label(c, 'NEON OVERDRIVE', 127, y0 + 18, { size: 15, weight: 800, color: '#ffffff', spacing: 2, glow: K.magenta });
-      label(c, Math.ceil(st.overdriveT) + 's  ·  2x SCORING', 127, y0 + 37, { size: 10, weight: 800, color: K.amberBright, spacing: 1 });
+      const p2 = st.boss && st.boss.active && st.boss.phase === 2;
+      label(c, Math.ceil(st.overdriveT) + 's  ·  ' + (p2 ? '3x' : '2x') + ' SCORING', 127, y0 + 37, { size: 10, weight: 800, color: K.amberBright, spacing: 1 });
       label(c, 'ALL SHOTS LIT  ·  3-BALL', 127, y0 + 52, { size: 8, color: K.text, spacing: 1.5 });
     } else {
       const m = M[Math.min(st.mission, M.length - 1)];
@@ -789,6 +870,16 @@ const Render = (() => {
       if (on) glow(c, K.amberBright, s.lit ? 0.7 : s.flash);
       drawBlock(c, s, C.standupHalf, 11, on ? ['#ffe2a8', '#c77d1e'] : [mix(K.purple, '#0a0618', 0.35), mix(K.purple, '#0a0618', 0.75)], on ? '#fff1d6' : K.purpleBright, 'rgba(255,255,255,0.8)', HT.standup, on ? K.amber : K.purple);
       c.restore();
+      if (st.boss && st.boss.active) {
+        // weak points: the Apex standups are the Core's damage path
+        const p = missionPulse(t);
+        c.save(); c.translate(s.x, s.y - HT.standup * HK); c.rotate(s.ang || 0);
+        c.shadowColor = RED; c.shadowBlur = (8 + 12 * p) * scale * dpr;
+        roundRect(c, -C.standupHalf - 5, -10, C.standupHalf * 2 + 10, 20, 6);
+        c.fillStyle = alpha(RED, 0.12 + 0.12 * p); c.fill();
+        c.strokeStyle = alpha(RED, 0.65 + 0.35 * p); c.lineWidth = 2.6; c.stroke();
+        c.restore();
+      }
     });
     for (const l of st.world.lanes) {
       const skill = st.skillActive && st.skillLane === l.idx && st.mode === 'play';
@@ -812,6 +903,56 @@ const Render = (() => {
       }
     }
     if (st.skillActive && st.mode === 'play') label(c, 'SKILL SHOT', st.world.lanes[st.skillLane].x, 192, { size: 8, color: K.amberBright });
+  }
+
+  // The Boss Core is a hex shell round the saucer: a dim locked silhouette until Overdrive,
+  // armoured with HP arcs while active (red pulse in phase 2), cracked and dark once breached.
+  // A pure function of (state, t). Returns the saucer label override, if any.
+  function hexPath(c, x, y, r, rot) {
+    c.beginPath();
+    for (let k = 0; k < 6; k++) { const a = rot + (k * TAU) / 6; c[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); }
+    c.closePath();
+  }
+  function drawCore(c, st, s, t) {
+    const b = st.boss, R0 = s.r + 12;
+    c.save(); c.lineJoin = 'round';
+    if (!b) {
+      c.setLineDash([5, 4]); c.strokeStyle = alpha(K.amber, 0.6); c.lineWidth = 1.8;
+      hexPath(c, s.x, s.y, R0, Math.PI / 6); c.stroke(); c.setLineDash([]);
+      c.restore(); return '';
+    }
+    if (b.down) {
+      c.strokeStyle = alpha(K.amber, 0.35); c.lineWidth = 1.6;
+      // shell broken into offset shards
+      for (let k = 0; k < 6; k++) {
+        const a0 = Math.PI / 6 + (k * TAU) / 6, a1 = a0 + TAU / 6, d = 3 + (k % 3) * 2, am = (a0 + a1) / 2;
+        const ox = Math.cos(am) * d, oy = Math.sin(am) * d;
+        c.beginPath(); c.moveTo(s.x + ox + Math.cos(a0) * R0, s.y + oy + Math.sin(a0) * R0);
+        c.lineTo(s.x + ox + Math.cos(a1) * R0 * 0.94, s.y + oy + Math.sin(a1) * R0 * 0.94); c.stroke();
+      }
+      c.strokeStyle = alpha(K.amberBright, 0.45); c.lineWidth = 1;
+      for (const [a, l] of [[0.4, 0.9], [2.2, 0.7], [3.9, 0.85], [5.3, 0.6]]) {
+        c.beginPath(); c.moveTo(s.x + Math.cos(a) * 4, s.y + Math.sin(a) * 4);
+        c.lineTo(s.x + Math.cos(a + 0.2) * R0 * l * 0.6, s.y + Math.sin(a + 0.2) * R0 * l * 0.6);
+        c.lineTo(s.x + Math.cos(a - 0.1) * R0 * l, s.y + Math.sin(a - 0.1) * R0 * l); c.stroke();
+      }
+      c.restore(); return 'BREACHED';
+    }
+    const p2 = b.phase === 2, p = 0.5 + 0.5 * Math.sin(t * (p2 ? 9 : 5));
+    const col = b.flash > 0.3 ? '#ffffff' : p2 ? RED : K.amber;
+    c.shadowColor = col; c.shadowBlur = (10 + 14 * p + 16 * (b.flash || 0)) * scale * dpr;
+    c.fillStyle = alpha(p2 ? RED : K.amber, 0.1 + 0.12 * p); hexPath(c, s.x, s.y, R0, Math.PI / 6); c.fill();
+    c.strokeStyle = col; c.lineWidth = 2.6; c.stroke();
+    c.lineWidth = 1; c.strokeStyle = alpha(p2 ? REDB : K.amberBright, 0.6); hexPath(c, s.x, s.y, R0 - 4, Math.PI / 6); c.stroke();
+    // HP arcs: one per remaining hit
+    c.lineCap = 'round'; c.lineWidth = 3.4;
+    for (let i = 0; i < C.boss.hp; i++) {
+      const a0 = -Math.PI / 2 + (i * TAU) / C.boss.hp + 0.22, a1 = a0 + TAU / C.boss.hp - 0.44;
+      c.strokeStyle = i < b.hp ? col : 'rgba(255,255,255,0.12)';
+      c.beginPath(); c.arc(s.x, s.y, R0 + 7, a0, a1); c.stroke();
+    }
+    c.restore();
+    return p2 ? 'CORE · PHASE 2' : 'BOSS CORE';
   }
 
   function drawSaucer(c, st, t) {
@@ -838,7 +979,8 @@ const Render = (() => {
     if (jack || lit) { c.globalAlpha = 0.5 + 0.4 * Math.sin(t * 6); c.lineWidth = 1.6; c.beginPath(); c.arc(s.x, s.y, s.r + 7, 0, TAU); c.stroke(); }
     c.restore();
     if (missionId(st) === 'saucer' && !jack && !lit) { shootRing(c, s.x, s.y, s.r + 8, t); shootRing(c, s.x, s.y, s.r + 15, t + 0.5); }
-    label(c, jack ? 'JACKPOT' : lit ? 'MULTIBALL' : 'DRIFT GATE', s.x + 4, s.y - 31, { size: jack || lit ? 10 : 9, weight: 800, color: jack ? K.tealBright : lit ? '#ffffff' : K.magentaBright });
+    const boss = drawCore(c, st, s, t);
+    label(c, boss || (jack ? 'JACKPOT' : lit ? 'MULTIBALL' : 'DRIFT GATE'), s.x + 4, s.y - 31, { size: jack || lit ? 10 : 9, weight: 800, color: jack ? K.tealBright : lit ? '#ffffff' : K.magentaBright });
   }
 
   // Elevated glass ramp: it rises from the mouth, peaks round the far turn and comes back down
@@ -1282,8 +1424,11 @@ const Render = (() => {
 
   function drawOver(c, st, t) {
     panel(c, 330, 200);
-    label(c, 'GAME OVER', 240, 226, { size: 22, color: K.text, spacing: 6, weight: 800 });
-    label(c, fmt(st.score), 240, 262, { size: 32, color: K.tealBright, spacing: 1, weight: 800, glow: K.teal });
+    if (st.breaches > 0) {
+      label(c, 'CORE BREACH', 240, 222, { size: 22, color: '#ffffff', spacing: 5, weight: 800, glow: K.amber });
+      label(c, 'GAME OVER  ·  DRIFT CIRCUIT CLEARED', 240, 243, { size: 8, color: K.amberBright, spacing: 1.5, weight: 800 });
+    } else label(c, 'GAME OVER', 240, 226, { size: 22, color: K.text, spacing: 6, weight: 800 });
+    label(c, fmt(st.score), 240, st.breaches > 0 ? 268 : 262, { size: 32, color: K.tealBright, spacing: 1, weight: 800, glow: K.teal });
     if (st.newHigh) {
       c.globalAlpha = 0.65 + 0.35 * Math.sin(t * 5);
       label(c, 'NEW HIGH SCORE', 240, 294, { size: 13, color: K.amberBright, spacing: 4, glow: K.amber });
@@ -1322,7 +1467,10 @@ const Render = (() => {
   }
 
   function frame(st, t, dt) {
-    if (!staticLayer) { staticLayer = buildStatic(st.world); backLayer = buildBack(); }
+    const zone = Game.zone();
+    if (staticLayer && zone !== staticZone) staticLayer = null;
+    if (!backLayer) backLayer = buildBack();
+    if (!staticLayer) { staticLayer = buildStatic(st.world, zone); staticZone = zone; }
     // 1) the table, top-down, into the plan-space field canvas
     const f = fctx;
     f.setTransform(1, 0, 0, 1, 0, 0);
@@ -1338,7 +1486,7 @@ const Render = (() => {
     const tKey = W.drops.map((d) => (d.down ? 'd' : 'u') + q(d.flash)).join('') + W.standups.map((u) => (u.lit ? 'l' : 'o') + q(u.flash)).join('') +
       W.lanes.map((l) => (l.lit ? 'l' : 'o') + q(l.flash)).join('') + skillBlink;
     const mid = missionId(st);
-    const pulseKey = mid === 'drop' || mid === 'lane' ? mid + Math.round(missionPulse(t) * 8) : '';
+    const pulseKey = (mid === 'drop' || mid === 'lane' || (st.boss && st.boss.active) ? mid + Math.round(missionPulse(t) * 8) : '') + (st.boss && st.boss.active ? 'B' : '');
     cachedRegion(f, 'targets', tKey + pulseKey, 60, 120, 440, 520, (x) => drawTargets(x, st, t));
     drawSaucer(f, st, t);
     for (const [i, side] of [[0, 'left'], [1, 'right']]) {
@@ -1367,6 +1515,7 @@ const Render = (() => {
     drawSideRails(c);
     drawChrome(c, st);
     drawStatus(c, st, t);
+    drawBossBar(c, st, t);
     drawFloaters(c, st);
     c.save();
     c.translate(0, C.HUD_H);

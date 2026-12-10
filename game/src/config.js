@@ -119,6 +119,11 @@ const CONFIG = Object.freeze({
     { id: 'jackpot', name: 'JACKPOT HEIST', goal: 1, reward: 100000, hint: 'collect a multiball jackpot' },
   ],
   overdrive: { time: 20, boost: 2 },
+  // Boss Core: spawns with NEON OVERDRIVE; Apex standups are its weak points. Phase 2 at
+  // hp <= phase2At adds a scoring boost; hp 0 is CORE BREACH (award x mult x boosts).
+  boss: { hp: 3, phase2At: 1, phase2Boost: 1.5, hit: 10000, breach: 250000 },
+  // Circuit zones by missions completed in the current ladder: STREET 0-1, REACTOR 2-3, CORE 4-5.
+  circuit: { zones: ['STREET', 'REACTOR', 'CORE'], from: [0, 2, 4] },
   // Orbit locks (2) light the Drift Gate for 3-ball multiball; the jackpot is collected there.
   lock: { needed: 2 },
   jackpotSys: { base: 25000, perCombo: 2500, perDrop: 5000 },

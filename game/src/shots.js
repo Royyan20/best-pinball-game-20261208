@@ -1,5 +1,5 @@
 'use strict';
-// ?shot=hero|attract|play|multiball|overdrive|over&seed=N (start = hero) : stages a fixed, seeded game state so screenshots are
+// ?shot=hero|attract|play|multiball|reactor|overdrive|boss|over|breach&seed=N (start = hero) : stages a fixed, seeded game state so screenshots are
 // reproducible renders of this code. The frame is then drawn without advancing the simulation.
 const Shots = (() => {
   const C_MISSIONS = () => CONFIG.missions.length;
@@ -25,6 +25,22 @@ const Shots = (() => {
       st.drift = 0.35;
       return { t: 0.52 };
     }
+    if (name === 'breach') {
+      // victory: the Core was breached, the full Drift Circuit cleared, top of the board
+      st.mode = 'over'; st.overT = 3;
+      st.score = 1186420; st.newHigh = true; st.high = 1186420; st.ball = 4; st.ballsTotal = 4; st.extraAwarded = true;
+      st.mult = 1; st.bonusX = 1;
+      st.mission = C_MISSIONS(); st.missionsDone = 5; st.jackpots = 4; st.bestCombo = 9; st.jackpotValue = 25000;
+      st.boss = { active: false, hp: 0, phase: 2, flash: 0, down: true }; st.breaches = 1;
+      st.board = [{ n: 'ACE', s: 1186420 }].concat(st.board.slice(0, 4)); st.rank = 0;
+      for (const l of W.lanes) l.lit = true;
+      for (const u of W.standups) u.lit = true;
+      W.flippers[1].angle = W.flippers[1].rest;
+      Particles.burst(W.saucer.x, W.saucer.y - 10, 'amber', 40);
+      Particles.burst(W.saucer.x, W.saucer.y, 'magenta', 16);
+      Particles.update(0.18);
+      return { t: 0.32 };
+    }
     if (name === 'over') {
       // final table state behind the game-over panel: a new high score was just set
       st.mode = 'over'; st.overT = 3;
@@ -38,6 +54,26 @@ const Shots = (() => {
       return { t: 0.32 };
     }
     st.mode = 'play';
+    if (name === 'boss') {
+      // BOSS FIGHT: Overdrive running, the Core down to its last HP in phase 2, weak points lit
+      st.score = 638150; st.high = 638150; st.ball = 3; st.mult = 5; st.bonusX = 4; st.combo = 4; st.lastHitT = st.time = 10;
+      st.mission = C_MISSIONS(); st.missionsDone = 5; st.overdriveT = 11.4;
+      st.boss = { active: true, hp: 1, phase: 2, flash: 0.2, down: false };
+      st.multiball = true; st.jackpotLit = true; st.rampLit = true; st.jackpotValue = 72500; st.ballSaveT = 4;
+      for (const l of W.lanes) l.lit = true;
+      st.balls.push(ball(401, 330, -20, -1050, 1));
+      st.balls.push(ball(196, 300, 380, -1150, 0));
+      st.balls.push(ball(286, 640, -380, -1100, 0));
+      W.flippers[1].pressed = true; W.flippers[1].angle = W.flippers[1].up;
+      W.standups[1].flash = 0.8; W.bumpers[1].flash = 0.7;
+      Game.floater(W.saucer.x, W.saucer.y - 40, 'CORE HIT +30,000', true);
+      Game.floater(170, 262, '+3,000  x5', false);
+      st.floaters.forEach((f) => { f.t = 0.9; });
+      Particles.burst(W.saucer.x, W.saucer.y, 'magenta', 22);
+      Particles.burst(W.standups[1].x, W.standups[1].y, 'teal', 12);
+      Particles.update(0.1);
+      return { t: 2.3 };
+    }
     if (name === 'overdrive') {
       // the capstone: all five missions done, NEON OVERDRIVE running with three balls
       st.score = 412860; st.high = 412860; st.ball = 3; st.mult = 5; st.bonusX = 4; st.combo = 3; st.lastHitT = st.time = 10;
@@ -59,10 +95,11 @@ const Shots = (() => {
       Particles.update(0.1);
       return { t: 2.3 };
     }
-    if (name === 'multiball') {
+    if (name === 'multiball' || name === 'reactor') {
+      // zone 2 REACTOR: STREET cleared, multiball running with the jackpot lit
       st.score = 186240; st.ball = 2; st.mult = 4; st.bonusX = 3; st.combo = 5; st.lastHitT = st.time = 10;
       st.multiball = true; st.jackpotLit = true; st.ballSaveT = 5;
-      st.mission = 4; st.missionsDone = 4; st.jackpotValue = 61500; st.driftT = 12; st.drift = 0.8;
+      st.mission = 3; st.missionsDone = 3; st.missionProg = 2; st.jackpotValue = 61500; st.driftT = 12; st.drift = 0.8;
       W.drops[1].down = true; W.lanes[0].lit = true; W.lanes[3].lit = true;
       st.balls.push(ball(403, 300, -10, -900, 1));
       st.balls.push(ball(214, 262, -320, 260, 0));
