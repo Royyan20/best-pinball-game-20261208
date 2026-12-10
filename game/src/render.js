@@ -110,7 +110,7 @@ const Render = (() => {
       c.lineJoin = 'round'; c.lineWidth = o.haloW || 3; c.strokeStyle = 'rgba(6,10,16,0.85)';
       c.strokeText(text, 0, 0);
     }
-    if (o.glow) { c.shadowColor = o.glow; c.shadowBlur = 8; }
+    if (o.glow) { c.shadowColor = o.glow; c.shadowBlur = 8 * dpr; }
     c.fillStyle = o.color || K.textDim;
     c.fillText(text, 0, 0);
     c.restore();
@@ -168,9 +168,12 @@ const Render = (() => {
     c.strokeStyle = tone.dark; c.lineWidth = w + 1.6; pathPoly(c, pts); c.stroke();
     if (tone.glow) {
       // neon: the tube itself is the light; a halo around it and a white-hot core
+      // two-stage halo: a wide faint bloom, then a tight one, so the falloff has no hard edge
       c.save();
-      c.shadowColor = tone.glow; c.shadowBlur = 12 * scale * dpr;
+      c.shadowColor = alpha(tone.glow, 0.55); c.shadowBlur = 22 * scale * dpr;
       c.strokeStyle = tone.mid; c.lineWidth = w; pathPoly(c, pts); c.stroke();
+      c.shadowColor = tone.glow; c.shadowBlur = 7 * scale * dpr;
+      c.stroke();
       c.restore();
       c.strokeStyle = tone.mid; c.lineWidth = w; pathPoly(c, pts); c.stroke();
       c.strokeStyle = tone.hi; c.globalAlpha = 0.9; c.lineWidth = Math.max(1, w * 0.32);
@@ -232,8 +235,9 @@ const Render = (() => {
     c.textAlign = align || 'center'; c.textBaseline = 'middle';
     if (c.letterSpacing !== undefined) c.letterSpacing = size * 0.06 + 'px';
     c.lineJoin = 'round';
-    c.shadowColor = color; c.shadowBlur = 22 * scale * dpr;
+    c.shadowColor = alpha(color, 0.6); c.shadowBlur = 30 * scale * dpr;
     c.strokeStyle = alpha(color, 0.9); c.lineWidth = size * 0.16; c.strokeText(text, x, y);
+    c.shadowColor = color; c.shadowBlur = 10 * scale * dpr; c.strokeText(text, x, y);
     c.shadowBlur = 8 * scale * dpr;
     c.strokeStyle = '#120626'; c.lineWidth = size * 0.07; c.strokeText(text, x, y);
     const g = c.createLinearGradient(0, y - size / 2, 0, y + size / 2);
@@ -458,7 +462,7 @@ const Render = (() => {
     roundRect(c, 14, top, C.W - 28, bot - top, 14); c.strokeStyle = alpha(K.purple, 0.7); c.lineWidth = 2; c.stroke();
     c.restore();
     c.save(); roundRect(c, 14, top, C.W - 28, bot - top, 14); c.clip();
-    c.globalAlpha = 0.7; c.translate(0, top - 60); circuit(c);
+    c.globalAlpha = 0.35; c.translate(0, top - 60); circuit(c);
     c.restore();
     // compact sign row; the status strip (missions, locks, jackpot, drift meter) is drawn live
     neonWord(c, 'NEON', CX - 52, top + 13, 22, K.teal, K.tealBright);
@@ -708,7 +712,7 @@ const Render = (() => {
   const q = (v) => Math.round(v * 10);
 
   // ---- dynamic pieces ----
-  function glow(c, color, strength) { c.shadowColor = color; c.shadowBlur = 12 * strength; c.shadowOffsetX = 0; c.shadowOffsetY = 0; }
+  function glow(c, color, strength) { c.shadowColor = color; c.shadowBlur = 12 * strength * dpr; c.shadowOffsetX = 0; c.shadowOffsetY = 0; }
 
   // neon triangle emblem used on the bumper caps
   function triSymbol(c, x, y, r, col, bright) {
@@ -960,7 +964,7 @@ const Render = (() => {
     const on = lit || s.flash > 0;
     // bevelled rim
     c.save();
-    c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 6; c.shadowOffsetX = 2; c.shadowOffsetY = 3;
+    c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 6 * dpr; c.shadowOffsetX = 2 * dpr; c.shadowOffsetY = 3 * dpr;
     const rim = c.createLinearGradient(s.x - s.r, s.y - s.r, s.x + s.r, s.y + s.r);
     rim.addColorStop(0, '#d6d2f2'); rim.addColorStop(0.5, '#4a4478'); rim.addColorStop(1, '#120c26');
     c.fillStyle = rim; c.beginPath(); c.arc(s.x, s.y, s.r + 3, 0, TAU); c.fill();
@@ -1185,10 +1189,20 @@ const Render = (() => {
     const n = pts.length;
     if (n < 2) return;
     const a = Math.min(0.85, 0.2 + speed / 1400);
-    c.save(); c.lineCap = 'round';
-    c.globalCompositeOperation = 'lighter';
-    for (let i = 1; i < n; i++) {
-      const k = i / (n - 1);
+    let P = pts;
+    for (let it = 0; it < 2; it++) {
+      const Q = [P[0]];
+      for (let i = 0; i < P.length - 1; i++) {
+        const [x0, y0] = P[i], [x1, y1] = P[i + 1];
+        Q.push([x0 * 0.75 + x1 * 0.25, y0 * 0.75 + y1 * 0.25], [x0 * 0.25 + x1 * 0.75, y0 * 0.25 + y1 * 0.75]);
+      }
+      Q.push(P[P.length - 1]); P = Q;
+    }
+    pts = P;
+    const m = pts.length;
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+    for (let i = 1; i < m; i++) {
+      const k = i / (m - 1);
       const col = k < 0.5 ? mix(K.magenta, K.purple, k * 2) : mix(K.purple, K.teal, (k - 0.5) * 2);
       c.strokeStyle = col.replace('rgb(', 'rgba(').replace(')', ',' + (a * 0.3 * k).toFixed(3) + ')');
       c.lineWidth = C.physics.ballR * 3.3 * k;
@@ -1218,10 +1232,10 @@ const Render = (() => {
         const [x0, y0] = path[i], [x1, y1] = path[i + 1];
         const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
         const nx = -dy / len, ny = dx / len;
-        const steps = Math.max(1, Math.round(len / 7));
+        const steps = Math.max(1, Math.round(len / 9));
         for (let s = 0; s < steps; s++) {
           const u = s / steps, k = (i + u) / (path.length - 1);
-          const amp = (3 + 6 * power) * (1 - k * 0.6);
+          const amp = (2.2 + 4.6 * power) * (1 - k * 0.6);
           const j = (noise(i * 7 + s + bolt * 31, tick) - 0.5) * 2 * amp;
           zig.push([x0 + dx * u + nx * j, y0 + dy * u + ny * j, k]);
         }
@@ -1231,10 +1245,13 @@ const Render = (() => {
       // outer glow, then hot core; tail fades
       for (const [w, col, al] of [[7 + 4 * power, K.teal, 0.22], [3.2, K.tealBright, 0.6], [1.4, '#ffffff', 0.95]]) {
         c.lineWidth = w * 1.5;
-        for (let i = 1; i < zig.length; i++) {
-          c.strokeStyle = alpha(col, al * power * (0.25 + 0.75 * zig[i][2]));
-          c.beginPath(); c.moveTo(zig[i - 1][0], zig[i - 1][1]); c.lineTo(zig[i][0], zig[i][1]); c.stroke();
-        }
+        const z0 = zig[0], z1 = zig[zig.length - 1];
+        const lg = c.createLinearGradient(z0[0], z0[1], z1[0], z1[1]);
+        lg.addColorStop(0, alpha(col, al * power * 0.25)); lg.addColorStop(1, alpha(col, al * power));
+        c.strokeStyle = lg;
+        c.beginPath(); c.moveTo(z0[0], z0[1]);
+        for (let i = 1; i < zig.length; i++) c.lineTo(zig[i][0], zig[i][1]);
+        c.stroke();
       }
       // a short fork branching off the bolt
       if (zig.length > 4) {
@@ -1268,9 +1285,12 @@ const Render = (() => {
     c.save();
     c.translate(b.x + 2.5 + floorLift * 0.3, b.y + 3 - floorLift + floorLift * 0.45);
     c.scale(1, k);
-    const sg = c.createRadialGradient(0, 0, 1, 0, 0, R * 1.4);
-    sg.addColorStop(0, 'rgba(0,0,0,0.85)'); sg.addColorStop(0.6, 'rgba(0,0,0,0.45)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = sg; c.beginPath(); c.ellipse(0, 0, R * 1.4, R * 1.0, 0, 0, TAU); c.fill();
+    const sw = c.createRadialGradient(0, 0, 1, 0, 0, R * 2);
+    sw.addColorStop(0, 'rgba(0,0,0,0.5)'); sw.addColorStop(0.5, 'rgba(0,0,0,0.22)'); sw.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sw; c.beginPath(); c.ellipse(0, 0, R * 2, R * 1.45, 0, 0, TAU); c.fill();
+    const sg = c.createRadialGradient(-1, -1.5, 0.5, -1, -1.5, R * 1.05);
+    sg.addColorStop(0, 'rgba(0,0,0,0.95)'); sg.addColorStop(0.55, 'rgba(0,0,0,0.7)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sg; c.beginPath(); c.ellipse(-1, -1.5, R * 1.05, R * 0.78, 0, 0, TAU); c.fill();
     c.restore();
     c.save();
     c.translate(b.x, b.y - lift);
@@ -1318,7 +1338,7 @@ const Render = (() => {
 
   function plate(c, x, y, w, h, r, edge) {
     c.save();
-    c.shadowColor = 'rgba(0,0,0,0.7)'; c.shadowBlur = 16; c.shadowOffsetY = 6;
+    c.shadowColor = 'rgba(0,0,0,0.7)'; c.shadowBlur = 16 * dpr; c.shadowOffsetY = 6 * dpr;
     roundRect(c, x, y, w, h, r);
     const g = c.createLinearGradient(0, y, 0, y + h);
     g.addColorStop(0, 'rgba(28,16,60,0.96)'); g.addColorStop(1, 'rgba(8,4,20,0.96)');

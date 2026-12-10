@@ -1,6 +1,8 @@
 'use strict';
 // ?shot=hero|attract|play|multiball|reactor|overdrive|boss|over|breach&seed=N (start = hero) : stages a fixed, seeded game state so screenshots are
 // reproducible renders of this code. The frame is then drawn without advancing the simulation.
+// HD capture: the shipped screenshots are rendered at device scale 2 (1440x2560, render.js dpr
+// cap 2) and Lanczos-downscaled to 720x1280; live play keeps the normal dpr.
 const Shots = (() => {
   const C_MISSIONS = () => CONFIG.missions.length;
   function ball(x, y, vx, vy, layer) {
