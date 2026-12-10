@@ -37,6 +37,7 @@ const Shots = (() => {
       st.board = [{ n: 'ACE', s: 1186420 }].concat(st.board.slice(0, 4)); st.rank = 0;
       for (const l of W.lanes) l.lit = true;
       for (const u of W.standups) u.lit = true;
+      W.ring.charged = 0.6;
       W.flippers[1].angle = W.flippers[1].rest;
       Particles.burst(W.saucer.x, W.saucer.y - 10, 'amber', 40);
       Particles.burst(W.saucer.x, W.saucer.y, 'magenta', 16);
@@ -68,6 +69,8 @@ const Shots = (() => {
       st.balls.push(ball(286, 640, -380, -1100, 0));
       W.flippers[1].pressed = true; W.flippers[1].angle = W.flippers[1].up;
       W.standups[1].flash = 0.8; W.bumpers[1].flash = 0.7;
+      for (const i of [0, 1, 2, 4, 5, 6, 7]) W.ring.dots[i].lit = true;
+      W.bank[1].lit = true;
       Game.floater(W.saucer.x, W.saucer.y - 40, 'CORE HIT +30,000', true);
       Game.floater(170, 262, '+3,000  x5', false);
       st.floaters.forEach((f) => { f.t = 0.9; });
@@ -103,6 +106,8 @@ const Shots = (() => {
       st.multiball = true; st.jackpotLit = true; st.ballSaveT = 5;
       st.mission = 3; st.missionsDone = 3; st.missionProg = 2; st.jackpotValue = 61500; st.driftT = 12; st.drift = 0.8;
       W.drops[1].down = true; W.lanes[0].lit = true; W.lanes[3].lit = true;
+      for (const i of [2, 3, 4]) W.ring.dots[i].lit = true;
+      W.bank[0].lit = true; W.bank[2].lit = true;
       st.balls.push(ball(403, 300, -10, -900, 1));
       st.balls.push(ball(214, 262, -320, 260, 0));
       st.balls.push(ball(205, 668, 240, -700, 0));
@@ -124,6 +129,8 @@ const Shots = (() => {
     st.mission = 1; st.missionProg = 2; st.missionsDone = 1;
     st.lockLit = true; st.locks = 0; st.drift = 0.62; st.jackpotValue = 47500;
     W.lanes[0].lit = true; W.lanes[2].lit = true;
+    for (const i of [0, 1, 5, 6, 7]) W.ring.dots[i].lit = true; W.ring.dots[1].flash = 0.6; W.ring.core.flash = 0.4;
+    W.bank[0].lit = true; W.bank[1].flash = 0.7;
     W.bumpers[2].flash = 0.9;
     st.balls.push(ball(286, 352, 470, -1180, 0));   // a fast shot, so the lightning trail shows
     W.flippers[0].pressed = true; W.flippers[0].angle = W.flippers[0].up + 0.18;

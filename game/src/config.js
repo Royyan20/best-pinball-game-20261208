@@ -56,8 +56,8 @@ const CONFIG = Object.freeze({
 
   bumpers: [
     { x: 165, y: 305, r: 26 },
-    { x: 245, y: 235, r: 26 },     // jackpot bumper during multiball
-    { x: 315, y: 290, r: 26 },
+    { x: 232, y: 228, r: 26 },     // moved up-left (from 245,235) to open the Drift Gate corridor
+    { x: 332, y: 318, r: 26 },     // moved down-right (from 315,290): the saucer line now clears it
   ],
   bumperKick: 380,
   bumperE: 0.6,
@@ -75,9 +75,23 @@ const CONFIG = Object.freeze({
   standups: [
     { x: 330, y: 380, ang: -0.55 },
     { x: 365, y: 420, ang: -0.75 },
-    { x: 398, y: 472, ang: -1.05 },
+    { x: 366, y: 454, ang: -1.0 },     // off the ramp approach (was 398,472); 11 px clear of the ramp rail
   ],
   standupHalf: 12,
+
+  // Wormhole Ring: 8 rollover dots (sensors, no collision) round a centre core standup.
+  ring: {
+    x: 240, y: 530, r: 46, dotR: 7, sense: 11,
+    dots: [[286, 530], [273, 563], [240, 576], [207, 563], [194, 530], [207, 497], [240, 484], [273, 497]],
+    core: { x: 240, y: 530, ang: -0.5 }, coreHalf: 12, coreLights: 2,
+  },
+  // Ramp Bank: 3 small standups beside the Drift Ramp (orbit) inner wall.
+  rampBank: [
+    { x: 118, y: 280, ang: 0.82 },
+    { x: 118, y: 320, ang: 0.5 },
+    { x: 118, y: 360, ang: 0.2 },
+  ],
+  bankHalf: 12,
 
   // Racing Line rollovers (sensors) and the posts that separate them.
   lanes: [150, 190, 230, 270],
@@ -105,6 +119,7 @@ const CONFIG = Object.freeze({
 
   scoring: {
     bumper: 100, sling: 30, drop: 250, standup: 150, orbit: 500, ramp: 750,
+    ringDot: 1000, ringCore: 2500, ringCharged: 25000, bank: 500, bankComplete: 10000,
     rampLit: 2000, saucer: 1000, skill: 2000, rollover: 200, lanesComplete: 3000,
     jackpot: 5000, extraBallAt: 50000, multCap: 5, comboWindow: 1.5,
   },
@@ -129,7 +144,7 @@ const CONFIG = Object.freeze({
   lock: { needed: 1 },
   jackpotSys: { base: 25000, perCombo: 2500, perDrop: 5000 },
   // Drift Meter: fills from combos and lanes; at full it boosts scoring for `time` seconds.
-  drift: { perCombo: 0.08, perLane: 0.06, lanesComplete: 0.2, perOrbit: 0.05, time: 15, boost: 2 },
+  drift: { perCombo: 0.08, perLane: 0.06, lanesComplete: 0.2, perOrbit: 0.05, perDot: 0.02, bankComplete: 0.1, time: 15, boost: 2 },
 
   ballSave: { launch: 6, multiball: 8 },
   balls: 3,

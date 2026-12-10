@@ -8,7 +8,7 @@ const Game = (() => {
   // hitStop(n): ask the live loop to hold the simulation for n fixed steps (render-side feel;
   // a no-op in tests and the selftest, so their results never depend on it).
   const fx = { sound() {}, burst() {}, shake() {}, hitStop() {} };
-  const stats = { served: 0, drains: 0, saves: 0, unstuck: 0, oob: 0, bumper: 0, sling: 0, drop: 0, standup: 0, orbit: 0, ramp: 0, saucer: 0, rollover: 0, skill: 0, multiball: 0, jackpot: 0, maxBallTime: 0 };
+  const stats = { served: 0, drains: 0, saves: 0, unstuck: 0, oob: 0, bumper: 0, sling: 0, drop: 0, standup: 0, orbit: 0, ramp: 0, saucer: 0, rollover: 0, ringDot: 0, ringCore: 0, ringCharged: 0, bank: 0, bankComplete: 0, skill: 0, multiball: 0, jackpot: 0, maxBallTime: 0 };
   let st = null;
   let rng = Math.random;
 
@@ -271,15 +271,66 @@ const Game = (() => {
         if (!r.lit) {
           r.lit = true;
           // de-gated: the Apex bank lights the Drift Gate directly, no orbit required
-          if (st.world.standups.every((s) => s.lit) && !st.multiball && !st.world.saucer.lit) {
-            st.rampLit = true; st.lockLit = false; st.locks = C.lock.needed; st.world.saucer.lit = true;
-            banner('MULTIBALL LIT', 'shoot the Drift Gate', 2.4, 'lock'); fx.sound('lit');
+          if (st.world.standups.every((s) => s.lit)) lightGate('MULTIBALL LIT', 'shoot the Drift Gate');
+        }
+        break;
+      }
+      case 'core': {
+        // Wormhole core: lights the next unlit dots in ring order
+        r.flash = 1; stats.ringCore++;
+        award(S.ringCore, r.x, r.y - 22, 'WORMHOLE', 'core');
+        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10); fx.hitStop(4);
+        let n = C.ring.coreLights;
+        for (const d of st.world.ring.dots) if (n > 0 && !d.lit) { d.lit = true; d.flash = 1; n--; }
+        checkRing();
+        break;
+      }
+      case 'bank': {
+        r.flash = 1; stats.bank++;
+        award(S.bank, r.x + 22, r.y, '', 'bank');
+        fx.sound('target'); fx.burst(r.x, r.y, 'magenta', 8); fx.hitStop(4);
+        if (!r.lit) {
+          r.lit = true;
+          const B = st.world.bank;
+          if (B.every((t) => t.lit)) {
+            stats.bankComplete++;
+            award(S.bankComplete, 150, 320, 'RAMP BANK');
+            banner('RAMP BANK', '+' + (S.bankComplete * st.mult).toLocaleString('en-US') + ' · Drift up', 2);
+            addDrift(DR.bankComplete); fx.sound('lit');
+            for (const t of B) { t.lit = false; t.flash = 1; }
           }
         }
         break;
       }
       case 'flip': break;
     }
+  }
+
+  // the Drift Gate lights for multiball (Apex bank, Wormhole charge); same rule for every route
+  function lightGate(title, sub) {
+    if (st.multiball || st.world.saucer.lit) return;
+    st.rampLit = true; st.lockLit = false; st.locks = C.lock.needed; st.world.saucer.lit = true;
+    banner(title, sub, 2.4, 'lock'); fx.sound('lit');
+  }
+
+  function ringDot(d) {
+    if (d.lit) return;
+    d.lit = true; d.flash = 1; stats.ringDot++;
+    award(S.ringDot, d.x, d.y - 16, '', 'ring');
+    fx.sound('rollover');
+    addDrift(DR.perDot);
+    checkRing();
+  }
+
+  function checkRing() {
+    const R = st.world.ring;
+    if (!R.dots.every((d) => d.lit)) return;
+    stats.ringCharged++; R.charged = 1;
+    award(S.ringCharged, R.x, R.y - 60, 'WORMHOLE CHARGED');
+    if (!st.multiball && !st.world.saucer.lit) lightGate('WORMHOLE CHARGED', 'Drift Gate lit: MULTIBALL');
+    else banner('WORMHOLE CHARGED', '+' + (S.ringCharged * st.mult).toLocaleString('en-US'), 2.2, 'jackpot');
+    fx.burst(R.x, R.y, 'amber', 30);
+    for (const d of R.dots) { d.lit = false; d.flash = 1; }
   }
 
   function rollover(lane) {
@@ -385,6 +436,8 @@ const Game = (() => {
           if (b.bandT > 0.1) { b.layer = 1; b.fromMouth = true; b.bandT = 0; }
         } else b.bandT = 0;
       }
+      // Wormhole Ring dots: rollover sensors swept along the step
+      for (const d of st.world.ring.dots) if (!d.lit && sweptDist(px, py, b.x, b.y, d.x, d.y) < C.ring.sense) ringDot(d);
       const o = C.orbitSensor;
       if (py > o.y && b.y <= o.y && b.x > o.x0 && b.x < o.x1 && b.vy < 0 && st.orbitCool <= 0) {
         stats.orbit++; st.orbitCool = 0.5;
@@ -495,7 +548,9 @@ const Game = (() => {
     for (const f of st.floaters) { f.t -= dt; f.y -= 22 * dt; }
     if (st.boss && st.boss.flash > 0) st.boss.flash = Math.max(0, st.boss.flash - dt * 3);
     st.floaters = st.floaters.filter((f) => f.t > 0);
-    for (const o of [...st.world.bumpers, ...st.world.slings, ...st.world.drops, ...st.world.standups, ...st.world.lanes, st.world.saucer]) if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3);
+    const W = st.world;
+    for (const o of [...W.bumpers, ...W.slings, ...W.drops, ...W.standups, ...W.lanes, W.saucer, ...W.bank, ...W.ring.dots, W.ring.core]) if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3);
+    if (W.ring.charged > 0) W.ring.charged = Math.max(0, W.ring.charged - dt * 0.6);
 
     if (st.mode === 'over') { st.overT += dt; return; }
     if (st.mode !== 'play') return;

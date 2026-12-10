@@ -131,6 +131,11 @@ const Table = (() => {
 
     const drops = C.dropTargets.map((t, i) => { const o = lineTarget(t, C.dropHalf, 'drop', i); segs.push(o.seg); return o.ref; });
     const standups = C.standups.map((t, i) => { const o = lineTarget(t, C.standupHalf, 'standup', i); segs.push(o.seg); return o.ref; });
+    const bank = C.rampBank.map((t, i) => { const o = lineTarget(t, C.bankHalf, 'bank', i); segs.push(o.seg); return o.ref; });
+    // Wormhole Ring: the dots are sensors (no segment); only the core collides
+    const rc = lineTarget(C.ring.core, C.ring.coreHalf, 'core', 0); segs.push(rc.seg);
+    const ring = { x: C.ring.x, y: C.ring.y, r: C.ring.r, core: rc.ref, charged: 0,
+      dots: C.ring.dots.map(([x, y], i) => ({ idx: i, x, y, lit: false, flash: 0 })) };
 
     for (const x of C.lanePosts) segs.push(seg(x, C.lanePostTop, x, C.lanePostBot, { r: 3, kind: 'post' }));
 
@@ -153,7 +158,7 @@ const Table = (() => {
     });
 
     return {
-      segs, circles, flippers, bumpers, slings, drops, standups, arch, wallPaths, rampCenter, railA, railB, mouthBand,
+      segs, circles, flippers, bumpers, slings, drops, standups, bank, ring, arch, wallPaths, rampCenter, railA, railB, mouthBand,
       lanes: C.lanes.map((x, i) => ({ idx: i, x, y: C.laneY, lit: false, flash: 0 })),
       saucer: { x: C.saucer.x, y: C.saucer.y, r: C.saucer.r, lit: false, flash: 0 },
     };
