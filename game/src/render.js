@@ -1342,7 +1342,7 @@ const Render = (() => {
     const lift = ballLift(b.x, b.y, b.layer);
     if (!b.held) {
       const pts = recordHistory(b).map((p) => [p[0], p[1] - (b.layer === 1 ? ballLift(p[0], p[1], 1) : lift)]);
-      drawTrail(c, pts.slice(-6), speed);
+      drawTrail(c, pts.slice(-12), speed);
     }
     const R = C.physics.ballR * 1.25;   // drawn 25% larger than its collision radius: never missed
     const floorLift = b.layer === 1 ? lift - C.physics.ballR * HK : 0;

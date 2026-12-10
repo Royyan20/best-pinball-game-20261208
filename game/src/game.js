@@ -5,8 +5,8 @@
 // Sound, particles and shake go out through Game.fx so this file stays render-free.
 const Game = (() => {
   const C = CONFIG, S = C.scoring, PL = C.plunger, RP = C.ramp, M = C.missions, DR = C.drift, JS = C.jackpotSys;
-  // hitStop(n): ask the live loop to hold the simulation for n fixed steps (render-side feel;
-  // a no-op in tests and the selftest, so their results never depend on it).
+  // hitStop(n): hook for holding the live loop for n fixed steps. No longer called: a freeze on
+  // every hit delayed flipper input by up to 33 ms. Impact feel comes from sound, sparks, shake.
   const fx = { sound() {}, burst() {}, shake() {}, hitStop() {} };
   const stats = { served: 0, drains: 0, saves: 0, unstuck: 0, oob: 0, bumper: 0, sling: 0, drop: 0, standup: 0, orbit: 0, ramp: 0, saucer: 0, rollover: 0, ringDot: 0, ringCore: 0, ringCharged: 0, bank: 0, bankComplete: 0, skill: 0, multiball: 0, jackpot: 0, maxBallTime: 0 };
   let st = null;
@@ -241,7 +241,7 @@ const Game = (() => {
       case 'bumper':
         r.flash = 1; stats.bumper++; st.bumperHits++;
         award(S.bumper, r.x, r.y);
-        fx.sound('bumper'); fx.burst(r.x, r.y, 'teal', 10); fx.hitStop(4);
+        fx.sound('bumper'); fx.burst(r.x, r.y, 'teal', 10);
         break;
       case 'sling':
         r.flash = 1; stats.sling++;
@@ -254,7 +254,7 @@ const Game = (() => {
         st.jackpotValue += JS.perDrop;
         award(S.drop, r.x + 18, r.y, '', 'drop');
         missionEvent('drop');
-        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10); fx.hitStop(4);
+        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10);
         const drops = st.world.drops;
         if (drops.every((d) => d.down)) {
           st.mult = Math.min(S.multCap, st.mult + 1);
@@ -267,7 +267,7 @@ const Game = (() => {
         r.flash = 1; stats.standup++; st.targetHits++;
         if (st.overdriveT > 0 && st.boss && st.boss.active) bossHit(r);
         award(S.standup, r.x - 20, r.y, '', 'standup');
-        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 8); fx.hitStop(4);
+        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 8);
         if (!r.lit) {
           r.lit = true;
           // de-gated: the Apex bank lights the Drift Gate directly, no orbit required
@@ -279,7 +279,7 @@ const Game = (() => {
         // Wormhole core: lights the next unlit dots in ring order
         r.flash = 1; stats.ringCore++;
         award(S.ringCore, r.x, r.y - 22, 'WORMHOLE', 'core');
-        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10); fx.hitStop(4);
+        fx.sound('target'); fx.burst(r.x, r.y, 'amber', 10);
         let n = C.ring.coreLights;
         for (const d of st.world.ring.dots) if (n > 0 && !d.lit) { d.lit = true; d.flash = 1; n--; }
         checkRing();
@@ -288,7 +288,7 @@ const Game = (() => {
       case 'bank': {
         r.flash = 1; stats.bank++;
         award(S.bank, r.x + 22, r.y, '', 'bank');
-        fx.sound('target'); fx.burst(r.x, r.y, 'magenta', 8); fx.hitStop(4);
+        fx.sound('target'); fx.burst(r.x, r.y, 'magenta', 8);
         if (!r.lit) {
           r.lit = true;
           const B = st.world.bank;
