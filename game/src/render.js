@@ -15,7 +15,7 @@ const Render = (() => {
   // Perspective: the far (top) edge is 1/(1+PA) as wide as the near edge; PF is the on-screen
   // height of the table as a fraction of its plan height. HK turns a height into a plan-space
   // offset toward the back of the table.
-  const PA = 0.22, PF = 0.84, HK = 0.6, CX = C.W / 2;
+  const PA = 0.06, PF = 0.84, HK = 0.4, CX = C.W / 2;
   const T_TOP = C.HUD_H + (1 - PF) * C.H, T_BOT = C.HUD_H + C.H;
   // heights of raised parts, in table units
   const HT = { rail: 16, guide: 14, post: 14, bumper: 20, sling: 12, drop: 12, standup: 14, flipper: 10, gate: 6, ramp: 26, rampRail: 7 };
@@ -151,6 +151,7 @@ const Render = (() => {
   // the back of the table) and a glossy rounded top with a specular line. Light: top-left.
   function tube(c, pts, w, tone, hz) {
     const d = (hz == null ? HT.rail : hz) * HK;
+    w *= 1.3;
     c.save();
     c.lineCap = 'round'; c.lineJoin = 'round';
     castShadow(c, 3 + d * 0.5, 1 + d * 0.35, 1.5 + d * 0.5, 0.6);
@@ -165,6 +166,8 @@ const Render = (() => {
       c.restore();
     }
     c.translate(0, -d);
+    // keyline: a crisp dark border so each rail reads as a drawn edge
+    c.strokeStyle = '#05020c'; c.lineWidth = w + 4; pathPoly(c, pts); c.stroke();
     c.strokeStyle = tone.dark; c.lineWidth = w + 1.6; pathPoly(c, pts); c.stroke();
     if (tone.glow) {
       // neon: the tube itself is the light; a halo around it and a white-hot core
@@ -217,7 +220,7 @@ const Render = (() => {
         x += dx * l; y += dy * l; pts.push([x, y]);
         dir = (dir + (noise(i * 13 + k, 6.1) > 0.5 ? 1 : 7)) % 8;
       }
-      c.strokeStyle = alpha(col, 0.08); c.lineWidth = 1.3;
+      c.strokeStyle = alpha(col, 0.045); c.lineWidth = 1.2;
       pathPoly(c, pts); c.stroke();
       for (const p of [pts[0], pts[pts.length - 1]]) {
         c.fillStyle = alpha(col, 0.12); c.beginPath(); c.arc(p[0], p[1], 2.6, 0, TAU); c.fill();
@@ -268,16 +271,26 @@ const Render = (() => {
     const G = C.ring;
     c.save();
     c.translate(G.x, G.y);
-    const disc = c.createRadialGradient(0, 0, 4, 0, 0, G.r + 16);
-    disc.addColorStop(0, 'rgba(34,224,255,0.16)'); disc.addColorStop(0.45, 'rgba(6,3,16,0.6)'); disc.addColorStop(1, 'rgba(6,3,16,0)');
-    c.fillStyle = disc; c.beginPath(); c.arc(0, 0, G.r + 16, 0, TAU); c.fill();
-    for (const [r, col, a, lw, bl] of [[G.r + 12, K.purple, 0.55, 2, 10], [G.r, K.amber, 0.3, 1.4, 0], [G.r - 16, K.teal, 0.4, 1.4, 8]]) {
+    const RO = G.r + 20;   // the wheel is drawn wider than the dot track (render only)
+    // solid dark wheel with a bright rim, so it reads as one big object
+    c.fillStyle = '#0b0620'; c.beginPath(); c.arc(0, 0, RO, 0, TAU); c.fill();
+    // sunburst: alternating amber / magenta wedges outside the dot track
+    for (let k = 0; k < 24; k++) {
+      const a0 = (k * TAU) / 24, a1 = a0 + TAU / 24;
+      c.fillStyle = k % 2 ? alpha(K.magenta, 0.26) : alpha(K.amber, 0.3);
+      c.beginPath(); c.arc(0, 0, RO - 2, a0, a1); c.arc(0, 0, G.r + 9, a1, a0, true); c.closePath(); c.fill();
+    }
+    const disc = c.createRadialGradient(0, 0, 4, 0, 0, G.r + 9);
+    disc.addColorStop(0, 'rgba(34,224,255,0.4)'); disc.addColorStop(0.5, 'rgba(20,40,90,0.5)'); disc.addColorStop(1, 'rgba(10,6,30,0.95)');
+    c.fillStyle = disc; c.beginPath(); c.arc(0, 0, G.r + 9, 0, TAU); c.fill();
+    c.strokeStyle = '#05020c'; c.lineWidth = 6; c.beginPath(); c.arc(0, 0, RO + 1, 0, TAU); c.stroke();
+    for (const [r, col, a, lw, bl] of [[RO, K.amberBright, 0.95, 3, 12], [G.r + 9, K.magentaBright, 0.8, 2, 6], [G.r, K.amber, 0.45, 1.4, 0], [G.r - 18, K.tealBright, 0.7, 1.8, 8]]) {
       c.save(); if (bl) { c.shadowColor = col; c.shadowBlur = bl * scale * dpr; }
       c.strokeStyle = alpha(col, a); c.lineWidth = lw; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.stroke();
       c.restore();
     }
     // spiral spokes between the dots: reads as a vortex, not a dartboard
-    c.strokeStyle = alpha(K.purpleBright, 0.28); c.lineWidth = 1.2; c.lineCap = 'round';
+    c.strokeStyle = alpha(K.tealBright, 0.3); c.lineWidth = 1.2; c.lineCap = 'round';
     for (let k = 0; k < 8; k++) {
       const a0 = (k + 0.5) * TAU / 8;
       c.beginPath(); c.moveTo(Math.cos(a0) * (G.r - 12), Math.sin(a0) * (G.r - 12));
@@ -293,12 +306,13 @@ const Render = (() => {
     const lane = () => { c.beginPath(); c.moveTo(80, 560); c.lineTo(80, 240); c.bezierCurveTo(80, 172, 98, 130, 136, 98); };
     c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
     c.filter = 'blur(' + (8 * scale * dpr).toFixed(1) + 'px)';
-    c.strokeStyle = alpha(K.purple, 0.38); c.lineWidth = 40; lane(); c.stroke();
+    c.strokeStyle = alpha(K.purple, 0.5); c.lineWidth = 44; lane(); c.stroke();
     c.filter = 'none';
-    c.strokeStyle = alpha(K.purpleBright, 0.55); c.lineWidth = 33; lane(); c.stroke();
+    c.strokeStyle = '#05020c'; c.lineWidth = 40; lane(); c.stroke();
+    c.strokeStyle = K.purpleBright; c.lineWidth = 37; lane(); c.stroke();
     const g = c.createLinearGradient(64, 0, 96, 0);
-    g.addColorStop(0, 'rgba(16,6,36,0.96)'); g.addColorStop(0.5, 'rgba(48,20,96,0.9)'); g.addColorStop(1, 'rgba(16,6,36,0.96)');
-    c.strokeStyle = g; c.lineWidth = 29; lane(); c.stroke();
+    g.addColorStop(0, 'rgba(40,14,86,0.97)'); g.addColorStop(0.5, 'rgba(84,36,160,0.95)'); g.addColorStop(1, 'rgba(40,14,86,0.97)');
+    c.strokeStyle = g; c.lineWidth = 31; lane(); c.stroke();
     c.strokeStyle = alpha(K.purpleBright, 0.22); c.lineWidth = 1; lane(); c.stroke();
     c.restore();
     // fade the return leg out below the inner wall
@@ -306,10 +320,25 @@ const Render = (() => {
     const f = c.createLinearGradient(0, 470, 0, 575);
     f.addColorStop(0, 'rgba(10,6,24,0)'); f.addColorStop(1, 'rgba(10,6,24,0.75)');
     c.fillStyle = f; c.fillRect(60, 470, 40, 105);
+    c.save();
     c.shadowColor = K.purple; c.shadowBlur = 8 * scale * dpr;
-    for (let i = 0; i < 4; i++) chevron(c, 80, 372 - i * 34, -Math.PI / 2, 6, K.purpleBright, 0.5 + i * 0.15, 2.6);
-    chevron(c, 104, 150, -Math.PI * 0.68, 5.5, K.purpleBright, 0.95, 2.4);
-    for (let i = 0; i < 2; i++) chevron(c, 80, 522 + i * 26, Math.PI / 2, 5, K.purpleBright, 0.5 - i * 0.2, 2.2);
+    for (let i = 0; i < 4; i++) chevron(c, 80, 376 - i * 36, -Math.PI / 2, 9, '#f1e4ff', 0.75 + i * 0.08, 3.4);
+    chevron(c, 104, 150, -Math.PI * 0.68, 8, '#f1e4ff', 0.95, 3.2);
+    c.restore();
+    bigArrow(c, 82, 528, -Math.PI / 2, K.purpleBright, '#f1e4ff');
+    c.restore();
+  }
+
+  // Big flat arrow with a dark keyline: the "shoot here" cue at a route's entrance
+  function bigArrow(c, x, y, ang, col, hi) {
+    c.save(); c.translate(x, y); c.rotate(ang);
+    const shape = () => { c.beginPath(); c.moveTo(16, 0); c.lineTo(0, -13); c.lineTo(0, -6); c.lineTo(-16, -6); c.lineTo(-16, 6); c.lineTo(0, 6); c.lineTo(0, 13); c.closePath(); };
+    c.lineJoin = 'round';
+    c.shadowColor = col; c.shadowBlur = 10 * scale * dpr;
+    shape(); c.fillStyle = col; c.fill();
+    c.shadowColor = 'transparent';
+    c.strokeStyle = '#05020c'; c.lineWidth = 2.4; c.stroke();
+    c.strokeStyle = alpha(hi, 0.9); c.lineWidth = 1; shape(); c.stroke();
     c.restore();
   }
 
@@ -365,10 +394,10 @@ const Render = (() => {
     c.save();
     pathPoly(c, floor, true); c.clip();
     const pool = c.createRadialGradient(240, 300, 10, 240, 300, 300);
-    pool.addColorStop(0, alpha(zc, 0.08)); pool.addColorStop(0.5, alpha(zc, 0.035)); pool.addColorStop(1, alpha(zc, 0));
+    pool.addColorStop(0, alpha(zc, 0.045)); pool.addColorStop(0.5, alpha(zc, 0.02)); pool.addColorStop(1, alpha(zc, 0));
     c.fillStyle = pool; c.fillRect(40, 0, 440, 800);
     const warm = c.createRadialGradient(240, 640, 10, 240, 640, 260);
-    warm.addColorStop(0, 'rgba(255,47,210,0.06)'); warm.addColorStop(1, 'rgba(255,47,210,0)');
+    warm.addColorStop(0, 'rgba(255,47,210,0.03)'); warm.addColorStop(1, 'rgba(255,47,210,0)');
     c.fillStyle = warm; c.fillRect(40, 300, 440, 500);
     circuit(c);
     ringBase(c);
@@ -401,9 +430,8 @@ const Render = (() => {
     c.save();
     c.lineCap = 'round';
     const rl = () => { c.beginPath(); c.moveTo(120, 560); c.bezierCurveTo(150, 380, 330, 420, 360, 200); };
-    c.strokeStyle = alpha(K.teal, 0.07); c.lineWidth = 22; rl(); c.stroke();
-    c.shadowColor = K.teal; c.shadowBlur = 8 * scale * dpr;
-    c.strokeStyle = alpha(K.tealBright, 0.4); c.lineWidth = 1.8; rl(); c.stroke();
+    c.strokeStyle = alpha(K.teal, 0.035); c.lineWidth = 22; rl(); c.stroke();
+    c.strokeStyle = alpha(K.tealBright, 0.16); c.lineWidth = 1.4; rl(); c.stroke();
     c.restore();
 
     // sling bodies: dark glass blocks with a neon outline and an inner chevron (left amber,
@@ -474,8 +502,8 @@ const Render = (() => {
     label(c, 'RACING LINE', 210, 122, { size: 9, color: K.textDim, spacing: 2 });
     label(c, 'DRIFT RAMP', 80, 452, { rot: -Math.PI / 2, size: 8.5, color: K.purpleBright, spacing: 2.4 });
     label(c, 'RAMP BANK', 130, 256, { size: 6.5, color: K.purpleBright, spacing: 1.2 });
-    label(c, 'WORMHOLE', C.ring.x, C.ring.y - 21, { size: 6.5, color: K.tealBright, spacing: 1.5 });
-    label(c, 'CLIPPING POINTS', 152, 488, { size: 9, rot: 0.08 });
+    label(c, 'WORMHOLE', C.ring.x, C.ring.y + 17, { size: 8.5, weight: 800, color: '#ffffff', spacing: 2, glow: K.teal });
+    label(c, 'CLIPPING POINTS', 128, 484, { size: 8.5, rot: 0.08 });
     label(c, 'APEX TARGETS', 326, 466, { size: 9, rot: -0.75 });
     label(c, 'CHICANE', 240, 342, { size: 9, color: K.purpleBright });
     label(c, 'INSIDE LINE', 134, 612, { size: 7, rot: -Math.PI / 2, spacing: 1, color: K.tealBright });
@@ -1070,7 +1098,7 @@ const Render = (() => {
       const a = mid[i], b = mid[i - 1];
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
       const run = ((k - t * 8) % 7 + 7) % 7;
-      chevron(c, a[0], a[1], ang, 5.5, st.rampLit || riding ? K.amberBright : K.magentaBright, run < 1.2 ? 1 : 0.45, 2.6);
+      chevron(c, a[0], a[1], ang, 8, st.rampLit || riding ? '#fff1d6' : '#ffe0fa', run < 1.2 ? 1 : 0.6, 3.2);
       k++;
     }
   }
@@ -1100,7 +1128,8 @@ const Render = (() => {
     // the glass deck
     c.save();
     pathPoly(c, A.concat(B.slice().reverse()), true);
-    c.fillStyle = alpha(tone, riding ? 0.3 : 0.2); c.fill();
+    c.fillStyle = 'rgba(16,4,24,0.75)'; c.fill();
+    c.fillStyle = alpha(lit ? K.amber : K.magenta, riding ? 0.42 : 0.32); c.fill();
     // glass sheen across the deck
     c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 3; c.lineCap = 'round'; pathPoly(c, A.map((p, i) => [(p[0] * 2 + B[i][0]) / 3, (p[1] * 2 + B[i][1]) / 3])); c.stroke();
     c.restore();
@@ -1111,8 +1140,8 @@ const Render = (() => {
       pathPoly(c, mid); c.stroke();
       c.restore();
     }
-    tube(c, A, 4, lit ? K.gold : K.neonM, HT.rampRail);
-    tube(c, B, 4, lit ? K.gold : K.guide, HT.rampRail);
+    tube(c, A, 4.5, lit ? K.gold : K.neonM, HT.rampRail);
+    tube(c, B, 4.5, lit ? K.gold : K.neonM, HT.rampRail);
     label(c, 'POWER SLIDE RAMP', 404, 370 - rampH(rampU(404, 370)) * HK, { rot: -Math.PI / 2 + 0.03, size: 8.5, color: lit ? K.amberBright : K.magentaBright, spacing: 1.8 });
   }
 
@@ -1161,20 +1190,20 @@ const Render = (() => {
 
   function drawInserts(c, st, t) {
     // multiplier inserts sit on the apron below the Wormhole Ring
-    for (let i = 2; i <= 5; i++) insertLamp(c, 240 + (i - 3.5) * 26, 616, 9, st.mult >= i, 'x' + i, 7.5);
-    label(c, 'MULTIPLIER', 240, 600, { size: 6.5, color: K.textDim, spacing: 2 });
-    label(c, 'BONUS x' + st.bonusX, 240, 634, { size: 7.5, color: st.bonusX > 1 ? K.amberBright : K.textDim });
+    for (let i = 2; i <= 5; i++) insertLamp(c, 240 + (i - 3.5) * 26, 626, 9, st.mult >= i, 'x' + i, 7.5);
+    label(c, 'MULTIPLIER', 240, 610, { size: 6.5, color: K.textDim, spacing: 2 });
+    label(c, 'BONUS x' + st.bonusX, 240, 644, { size: 7.5, color: st.bonusX > 1 ? K.amberBright : K.textDim });
     const save = st.ballSaveT > 0 && st.mode === 'play';
     insertLamp(c, 240, 742, 12, save && Math.sin(t * 8) > -0.3, 'SAVE', 6.5);
-    if (st.multiball) label(c, 'MULTIBALL', 240, 650, { size: 9, color: K.amberBright, spacing: 3, glow: K.amber });
+    if (st.multiball) label(c, 'MULTIBALL', 240, 659, { size: 9, color: K.amberBright, spacing: 3, glow: K.amber });
     else if (missionId(st) === 'combo') {
       // COMBO RUN: the live chain as five links
       const live = st.time - st.lastHitT < C.scoring.comboWindow ? st.combo : 0;
-      label(c, 'COMBO CHAIN', 240, 646, { size: 7.5, weight: 800, color: K.amberBright, spacing: 2 });
+      label(c, 'COMBO CHAIN', 240, 654, { size: 7.5, weight: 800, color: K.amberBright, spacing: 2 });
       for (let i = 0; i < 5; i++) {
         const x = 204 + i * 18, on = i < live;
         c.save(); if (on) glow(c, K.amber, 0.9);
-        roundRect(c, x - 7, 652, 14, 6, 3); c.fillStyle = on ? K.amber : 'rgba(255,177,59,0.18)'; c.fill();
+        roundRect(c, x - 7, 660, 14, 6, 3); c.fillStyle = on ? K.amber : 'rgba(255,177,59,0.18)'; c.fill();
         c.restore();
       }
     }
@@ -1192,7 +1221,7 @@ const Render = (() => {
       c.restore();
     }
     for (const d of G.dots) {
-      const r = C.ring.dotR, on = d.lit || d.flash > 0;
+      const r = C.ring.dotR + 2.5, on = d.lit || d.flash > 0;
       c.save();
       c.fillStyle = 'rgba(0,0,0,0.65)'; c.beginPath(); c.arc(d.x, d.y, r + 2, 0, TAU); c.fill();
       if (on) glow(c, d.flash > 0.5 ? '#ffffff' : K.amber, 1 + (near ? 0.4 * p : 0));
@@ -1206,9 +1235,9 @@ const Render = (() => {
     }
     // core: a teal-white standup sitting in a pool of its own light
     const cr = G.core, hot = cr.flash > 0 || G.charged > 0;
-    const pool = c.createRadialGradient(cr.x, cr.y, 2, cr.x, cr.y, 26);
-    pool.addColorStop(0, alpha(K.teal, 0.45 + 0.25 * p)); pool.addColorStop(1, alpha(K.teal, 0));
-    c.fillStyle = pool; c.beginPath(); c.arc(cr.x, cr.y, 26, 0, TAU); c.fill();
+    const pool = c.createRadialGradient(cr.x, cr.y, 2, cr.x, cr.y, 30);
+    pool.addColorStop(0, alpha(K.tealBright, 0.7 + 0.25 * p)); pool.addColorStop(1, alpha(K.teal, 0));
+    c.fillStyle = pool; c.beginPath(); c.arc(cr.x, cr.y, 30, 0, TAU); c.fill();
     c.save(); glow(c, hot ? '#ffffff' : K.teal, hot ? 1.3 : 0.8);
     drawBlock(c, cr, C.ring.coreHalf, 10, hot ? ['#ffffff', K.tealBright] : ['#c8fbff', mix(K.teal, '#0a0618', 0.35)], '#effdff', 'rgba(255,255,255,0.9)', HT.standup, K.teal);
     c.restore();
@@ -1606,6 +1635,7 @@ const Render = (() => {
     cachedRegion(f, 'bumpers', W.bumpers.map((b) => q(b.flash)).join(','), 100, 160, 380, 380, (x) => drawBumpers(x, st, t));
     st.balls.forEach((b, i) => { if (b.layer === 0 && !behind(b)) drawBall(f, b, t, i); });
     drawRamp(f, st, t);
+    bigArrow(f, C.ramp.mouthX[0] + 14, C.ramp.mouthY + 26, -1.15, K.magentaBright, '#ffe0fa');
     st.balls.forEach((b, i) => { if (b.layer === 1) drawBall(f, b, t, i); });
     Particles.draw(f, K);
     f.restore();
