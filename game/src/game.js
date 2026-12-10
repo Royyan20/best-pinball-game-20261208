@@ -270,9 +270,10 @@ const Game = (() => {
         fx.sound('target'); fx.burst(r.x, r.y, 'amber', 8); fx.hitStop(4);
         if (!r.lit) {
           r.lit = true;
-          if (st.world.standups.every((s) => s.lit) && !st.multiball && !st.world.saucer.lit && !st.lockLit) {
-            st.rampLit = true; st.lockLit = true;
-            banner('LOCK IS LIT', 'shoot the Drift Gate Orbit', 2.4, 'lock'); fx.sound('lit');
+          // de-gated: the Apex bank lights the Drift Gate directly, no orbit required
+          if (st.world.standups.every((s) => s.lit) && !st.multiball && !st.world.saucer.lit) {
+            st.rampLit = true; st.lockLit = false; st.locks = C.lock.needed; st.world.saucer.lit = true;
+            banner('MULTIBALL LIT', 'shoot the Drift Gate', 2.4, 'lock'); fx.sound('lit');
           }
         }
         break;
@@ -320,7 +321,12 @@ const Game = (() => {
   }
 
   function orbitMade() {
-    if (!st.lockLit || st.multiball) return;
+    // during multiball one completed orbit relights the jackpot
+    if (st.multiball) {
+      if (!st.jackpotLit) { st.jackpotLit = true; banner('JACKPOT READY', 'shoot the Drift Gate', 1.8, 'jackpot'); fx.sound('lit'); }
+      return;
+    }
+    if (!st.lockLit) return;
     st.locks++;
     if (st.locks >= C.lock.needed) {
       st.lockLit = false; st.world.saucer.lit = true;

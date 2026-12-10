@@ -124,8 +124,9 @@ const CONFIG = Object.freeze({
   boss: { hp: 3, phase2At: 1, phase2Boost: 1.5, hit: 10000, breach: 250000 },
   // Circuit zones by missions completed in the current ladder: STREET 0-1, REACTOR 2-3, CORE 4-5.
   circuit: { zones: ['STREET', 'REACTOR', 'CORE'], from: [0, 2, 4] },
-  // Orbit locks (2) light the Drift Gate for 3-ball multiball; the jackpot is collected there.
-  lock: { needed: 2 },
+  // One orbit lock (or all 3 Apex standups) lights the Drift Gate for 3-ball multiball; the
+  // jackpot is collected there.
+  lock: { needed: 1 },
   jackpotSys: { base: 25000, perCombo: 2500, perDrop: 5000 },
   // Drift Meter: fills from combos and lanes; at full it boosts scoring for `time` seconds.
   drift: { perCombo: 0.08, perLane: 0.06, lanesComplete: 0.2, perOrbit: 0.05, time: 15, boost: 2 },

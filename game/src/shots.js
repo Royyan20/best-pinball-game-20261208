@@ -120,7 +120,7 @@ const Shots = (() => {
     W.drops[0].down = true; W.drops[2].down = true;
     W.standups[0].lit = true; W.standups[1].lit = true;
     st.mission = 1; st.missionProg = 2; st.missionsDone = 1;
-    st.lockLit = true; st.locks = 1; st.drift = 0.62; st.jackpotValue = 47500;
+    st.lockLit = true; st.locks = 0; st.drift = 0.62; st.jackpotValue = 47500;
     W.lanes[0].lit = true; W.lanes[2].lit = true;
     W.bumpers[2].flash = 0.9;
     st.balls.push(ball(286, 352, 470, -1180, 0));   // a fast shot, so the lightning trail shows

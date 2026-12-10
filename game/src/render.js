@@ -636,10 +636,10 @@ const Render = (() => {
     }
     // locks (magenta)
     const lockReady = st.world.saucer.lit && !st.multiball;
-    label(c, st.multiball ? 'LOCKED 2/2' : lockReady ? 'MB READY' : 'LOCK ' + st.locks + '/' + C.lock.needed, 294, y0 + 13, { size: 11, weight: 800, color: K.magentaBright, spacing: 1 });
+    label(c, st.multiball ? 'LOCKED ' + C.lock.needed + '/' + C.lock.needed : lockReady ? 'MB READY' : 'LOCK ' + st.locks + '/' + C.lock.needed, 294, y0 + 13, { size: 11, weight: 800, color: K.magentaBright, spacing: 1 });
     for (let i = 0; i < C.lock.needed; i++) {
       const held = i < st.locks || lockReady || st.multiball, lit = !held && st.lockLit && Math.sin(t * 8) > -0.2;
-      const x = 274 + i * 40, y = y0 + 40, r = 11;
+      const x = 294 + (i - (C.lock.needed - 1) / 2) * 40, y = y0 + 40, r = 11;
       c.save(); if (held || lit) glow(c, K.magenta, 1.1);
       c.beginPath(); c.arc(x, y, r, 0, TAU);
       c.fillStyle = held ? K.magenta : lit ? alpha(K.magenta, 0.45) : 'rgba(255,47,210,0.08)'; c.fill();
@@ -1063,11 +1063,11 @@ const Render = (() => {
   }
 
   // Orbit channel lights up while a ball is travelling it.
-  // two lock lamps in the orbit lane (magenta): blink when lit, solid once a ball is locked
+  // lock lamps in the orbit lane (magenta): blink when lit, solid once a ball is locked
   function drawLockLamps(c, st, t) {
     const ready = (st.world.saucer.lit && !st.multiball) || st.multiball;
     for (let i = 0; i < C.lock.needed; i++) {
-      const y = 316 - i * 30, held = i < st.locks || ready, lit = !held && st.lockLit && Math.sin(t * 8) > -0.2;
+      const y = 316 - i * 30 - (2 - C.lock.needed) * 15, held = i < st.locks || ready, lit = !held && st.lockLit && Math.sin(t * 8) > -0.2;
       c.save();
       c.fillStyle = 'rgba(0,0,0,0.6)'; c.beginPath(); c.arc(80, y, 9.5, 0, TAU); c.fill();
       if (held || lit) glow(c, K.magenta, 1.1);
@@ -1403,7 +1403,7 @@ const Render = (() => {
     label(c, 'HIGH SCORE  ' + fmt(st.high), 240, 334, { size: 11, color: K.amberBright, spacing: 2 });
     const rules = [
       ['5 MISSIONS', ' → NEON OVERDRIVE (2x, 3-ball)', K.amberBright],
-      ['ORBIT LOCK 1/2', ' → Drift Gate MULTIBALL', K.magentaBright],
+      ['3 APEX or 1 ORBIT', ' → Drift Gate MULTIBALL', K.magentaBright],
       ['JACKPOT', ' at the Drift Gate, grows with combos', K.tealBright],
       ['DRIFT METER', ' full → 2x scoring + lightning', '#ffffff'],
     ];
